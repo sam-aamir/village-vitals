@@ -10,8 +10,8 @@ export async function GET(req: NextRequest) {
 
     const [usersRes, hrActiveRes, wrActiveRes, alertsActiveRes, hrTotalRes, wrTotalRes, hrGoodRes, wrGoodRes] = await Promise.all([
       sql`SELECT COUNT(*)::int AS c FROM users`,
-      sql`SELECT COUNT(*)::int AS c FROM health_reports WHERE LOWER(status) = 'active'`,
-      sql`SELECT COUNT(*)::int AS c FROM water_quality_reports WHERE LOWER(status) = 'active'`,
+      sql`SELECT COUNT(*)::int AS c FROM health_reports WHERE LOWER(status) <> 'resolved'`,
+      sql`SELECT COUNT(*)::int AS c FROM water_quality_reports WHERE LOWER(status) <> 'resolved'`,
       sql`SELECT COUNT(*)::int AS c FROM alerts WHERE is_active = true`,
       sql`SELECT COUNT(*)::int AS c FROM health_reports`,
       sql`SELECT COUNT(*)::int AS c FROM water_quality_reports`,

@@ -61,6 +61,7 @@ type ChartItem = { month: string; health: number; water: number; resolved: numbe
 export default function AdminPage() {
   const [systemStats, setSystemStats] = useState<{ totalUsers: number; activeReports: number; pendingAlerts: number; dataIntegrity: number } | null>(null)
   const [reportsData, setReportsData] = useState<any[]>([])
+  const [reportsLoaded, setReportsLoaded] = useState(false)
   const [usersData, setUsersData] = useState<any[]>([])
   const [chartData, setChartData] = useState<ChartItem[]>([])
   const [stateFilter, setStateFilter] = useState("all")
@@ -71,6 +72,7 @@ export default function AdminPage() {
   const [isCreateAlertOpen, setIsCreateAlertOpen] = useState(false)
   const [newAlert, setNewAlert] = useState<{ title: string; message: string; severity?: string; villages?: string }>({ title: '', message: '' })
   const [alerts, setAlerts] = useState<AlertItem[]>([])
+  const [alertsLoaded, setAlertsLoaded] = useState(false)
   
   // Helpers to refresh lists
   const refreshUsers = async () => {
@@ -165,8 +167,9 @@ export default function AdminPage() {
           type: 'Water',
         }))
 
-        const combined = [...health, ...water].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-        setReportsData(combined)
+  const combined = [...health, ...water].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  setReportsData(combined)
+  setReportsLoaded(true)
       } catch (e) {
         console.error('Failed to load admin reports', e)
       }
@@ -175,6 +178,38 @@ export default function AdminPage() {
     const id = setInterval(loadReports, 60_000)
     return () => clearInterval(id)
   }, [])
+
+  // Fallback: if API stats are unavailable, derive stats from currently loaded lists
+  useEffect(() => {
+    const totalUsers = Array.isArray(usersData) ? usersData.length : 0
+    const activeReports = Array.isArray(reportsData)
+      ? reportsData.filter(r => String(r.status || '').toLowerCase() === 'active').length
+      : 0
+    const pendingAlerts = Array.isArray(alerts)
+      ? alerts.filter(a => String(a.status || '').toLowerCase() === 'active').length
+      : 0
+    // Simple integrity proxy: proportion of entries with meaningful details
+    const totalReports = Array.isArray(reportsData) ? reportsData.length : 0
+    let good = 0
+    if (totalReports > 0) {
+      for (const r of reportsData) {
+        if ((r.type === 'Health' || r.kind === 'health') && (r.cases != null)) good += 1
+        else if ((r.type === 'Water' || r.kind === 'water') && (r.turbidity != null && r.turbidity !== '—')) good += 1
+      }
+    }
+    const dataIntegrity = totalReports > 0 ? Math.round((good / totalReports) * 100) : 100
+
+    // If API has not populated yet or values are missing, set from fallback
+    setSystemStats(prev => {
+      const next = {
+        totalUsers: prev?.totalUsers ?? totalUsers,
+        activeReports: prev?.activeReports ?? activeReports,
+        pendingAlerts: prev?.pendingAlerts ?? pendingAlerts,
+        dataIntegrity: prev?.dataIntegrity ?? dataIntegrity,
+      }
+      return next
+    })
+  }, [usersData, reportsData, alerts])
 
   // Build analytics chart data from reports
   useEffect(() => {
@@ -229,7 +264,8 @@ export default function AdminPage() {
       try {
         const res = await fetch('/api/alerts?limit=100', { cache: 'no-store' })
         const json = res.ok ? await res.json() : { alerts: [] }
-        setAlerts(json.alerts || [])
+  setAlerts(json.alerts || [])
+  setAlertsLoaded(true)
       } catch (e) {
         console.error('Failed to load alerts', e)
       }
@@ -307,12 +343,23 @@ export default function AdminPage() {
 
           {/* System Overview */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[
-              { label: "Total Users", Icon: Users, value: (usersData?.length ?? undefined) ?? systemStats?.totalUsers },
-              { label: "Active Reports", Icon: FileText, value: systemStats?.activeReports },
-              { label: "Pending Alerts", Icon: AlertTriangle, value: systemStats?.pendingAlerts },
-              { label: "Data Integrity", Icon: BarChart3, value: systemStats?.dataIntegrity != null ? `${systemStats?.dataIntegrity}%` : undefined },
-            ].map(({ label, Icon, value }, idx) => (
+            {(() => {
+              const derivedActive = reportsData.filter(r => String(r.status || '').toLowerCase() === 'active').length
+              const derivedAlerts = alerts.filter(a => String(a.status || '').toLowerCase() === 'active').length
+              let good = 0
+              for (const r of reportsData) {
+                if ((r.type === 'Health' || r.kind === 'health') && (r.cases != null)) good += 1
+                else if ((r.type === 'Water' || r.kind === 'water') && (r.turbidity != null && r.turbidity !== '—')) good += 1
+              }
+              const totalR = reportsData.length
+              const derivedIntegrity = totalR > 0 ? Math.round((good / totalR) * 100) : 100
+              const cards = [
+                { label: "Total Users", Icon: Users, value: (usersData?.length || systemStats?.totalUsers) },
+                { label: "Active Reports", Icon: FileText, value: (reportsLoaded ? derivedActive : systemStats?.activeReports) },
+                { label: "Pending Alerts", Icon: AlertTriangle, value: (alertsLoaded ? derivedAlerts : systemStats?.pendingAlerts) },
+                { label: "Data Integrity", Icon: BarChart3, value: (reportsLoaded ? `${derivedIntegrity}%` : (systemStats?.dataIntegrity != null ? `${systemStats?.dataIntegrity}%` : undefined)) },
+              ] as const
+              return cards.map(({ label, Icon, value }, idx) => (
               <Card key={idx} className="animate-slide-up">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm font-medium">{label}</CardTitle>
@@ -323,7 +370,8 @@ export default function AdminPage() {
                   <p className="text-xs text-muted-foreground">{value != null ? 'Live' : 'Awaiting data'}</p>
                 </CardContent>
               </Card>
-            ))}
+              ))
+            })()}
           </div>
 
           {/* Main Dashboard Tabs */}
@@ -730,8 +778,9 @@ export default function AdminPage() {
                           <XAxis dataKey="month" />
                           <YAxis />
                           <Tooltip />
-                          <Bar dataKey="health" fill="hsl(var(--chart-1))" name="Health Reports" />
-                          <Bar dataKey="water" fill="hsl(var(--chart-2))" name="Water Reports" />
+                          {/* Health = red, Water = blue */}
+                          <Bar dataKey="health" fill="#ef4444" name="Health Reports" />
+                          <Bar dataKey="water" fill="#3b82f6" name="Water Reports" />
                         </BarChart>
                       </ResponsiveContainer>
                     )}
