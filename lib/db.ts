@@ -70,6 +70,21 @@ export async function initializeDatabase() {
       )
     `;
 
+    // Ensure extended columns exist for water reports
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS tested_at TIMESTAMP`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS source_type VARCHAR(100)`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS coliform DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS bod DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS cod DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS nitrate DECIMAL`;
+  await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS ammonia DECIMAL`;
+  await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS tds DECIMAL`;
+  await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS chloride DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS risk_level VARCHAR(50)`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS risk_probability DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS risk_confidence DECIMAL`;
+    await sql`ALTER TABLE water_quality_reports ADD COLUMN IF NOT EXISTS notes TEXT`;
+
     // Create alerts table
     await sql`
       CREATE TABLE IF NOT EXISTS alerts (
@@ -86,6 +101,11 @@ export async function initializeDatabase() {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `;
+
+  // Add optional fields to health reports for completeness
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS cases INTEGER`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS state VARCHAR(100)`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS incident_date TIMESTAMP`;
 
     console.log('Database tables initialized successfully');
     return true;

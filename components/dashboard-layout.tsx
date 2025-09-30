@@ -28,6 +28,7 @@ import { useTheme } from "next-themes"
 
 const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
+  { name: "Admin", href: "/admin", icon: Users },
   { name: "Health Reports", href: "/health-report", icon: Activity },
   { name: "Water Quality", href: "/water-quality", icon: Droplets },
   { name: "Health Map", href: "/health-map", icon: MapPin },

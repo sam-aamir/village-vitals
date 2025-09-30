@@ -38,6 +38,8 @@ const states = ["Assam", "Manipur", "Mizoram", "Nagaland", "Tripura", "Meghalaya
 
 export default function HealthReportPage() {
   const [date, setDate] = useState<Date>()
+  const [datePopoverOpen, setDatePopoverOpen] = useState(false)
+  const [stateValue, setStateValue] = useState<string>("")
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
   const [customSymptom, setCustomSymptom] = useState("")
   const [uploadedImages, setUploadedImages] = useState<File[]>([])
@@ -72,11 +74,32 @@ export default function HealthReportPage() {
     e.preventDefault()
     setIsSubmitting(true)
 
-    // Simulate form submission
-    await new Promise((resolve) => setTimeout(resolve, 2000))
+    try {
+      const form = e.target as HTMLFormElement
+      const village = (document.getElementById('village') as HTMLInputElement)?.value
+      const cases = Number((document.getElementById('cases') as HTMLInputElement)?.value)
+      const body = {
+        village,
+        cases,
+        symptoms: selectedSymptoms,
+        // Keep server-side default status/severity; send state and incident date to match submission fields
+        state: stateValue || null,
+        date: date ? date.toISOString() : null,
+      }
+      const resp = await fetch('/api/reports/health', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!resp.ok) throw new Error('failed')
 
-    setIsSubmitting(false)
-    setIsSubmitted(true)
+      setIsSubmitted(true)
+    } catch (err) {
+      console.error('Health report submit failed', err)
+      alert('Failed to submit report')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   if (isSubmitted) {
@@ -133,10 +156,13 @@ export default function HealthReportPage() {
               <CardContent className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
-                    <Label htmlFor="date">Date of Incident</Label>
-                    <Popover>
+                    <Label htmlFor="incident-date">Date of Incident</Label>
+                    <Popover open={datePopoverOpen} onOpenChange={setDatePopoverOpen}>
                       <PopoverTrigger asChild>
                         <Button
+                          id="incident-date"
+                          aria-haspopup="dialog"
+                          aria-expanded={datePopoverOpen}
                           variant="outline"
                           className={cn("w-full justify-start text-left font-normal", !date && "text-muted-foreground")}
                         >
@@ -145,7 +171,15 @@ export default function HealthReportPage() {
                         </Button>
                       </PopoverTrigger>
                       <PopoverContent className="w-auto p-0">
-                        <Calendar mode="single" selected={date} onSelect={setDate} initialFocus />
+                        <Calendar
+                          mode="single"
+                          selected={date}
+                          onSelect={(d) => {
+                            setDate(d)
+                            if (d) setDatePopoverOpen(false)
+                          }}
+                          initialFocus
+                        />
                       </PopoverContent>
                     </Popover>
                   </div>
@@ -164,7 +198,7 @@ export default function HealthReportPage() {
 
                   <div className="space-y-2">
                     <Label htmlFor="state">State</Label>
-                    <Select required>
+                    <Select value={stateValue} onValueChange={setStateValue} required>
                       <SelectTrigger>
                         <SelectValue placeholder="Select state" />
                       </SelectTrigger>

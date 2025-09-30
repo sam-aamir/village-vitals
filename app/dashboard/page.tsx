@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { AuthGuard } from "@/components/auth-guard"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -8,70 +9,136 @@ import { Badge } from "@/components/ui/badge"
 import { Activity, Droplets, AlertTriangle, Users, MapPin, BookOpen, Plus, Eye } from "lucide-react"
 import Link from "next/link"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts"
+import { formatIST, formatISTDate } from "@/lib/utils"
 
-// Mock data for charts
-const healthTrendsData = [
-  { month: "Jan", cases: 12, recovered: 10 },
-  { month: "Feb", cases: 8, recovered: 7 },
-  { month: "Mar", cases: 15, recovered: 12 },
-  { month: "Apr", cases: 6, recovered: 6 },
-  { month: "May", cases: 9, recovered: 8 },
-  { month: "Jun", cases: 4, recovered: 4 },
-]
-
-const waterQualityData = [
-  { name: "Safe", value: 65, color: "#10b981" },
-  { name: "Moderate Risk", value: 25, color: "#f59e0b" },
-  { name: "High Risk", value: 10, color: "#ef4444" },
-]
-
-const recentReports = [
-  {
-    id: 1,
-    type: "Health Report",
-    village: "Kamakhya Village",
-    cases: 3,
-    symptoms: "Fever, Headache",
-    date: "2024-01-15",
-    severity: "moderate",
-  },
-  {
-    id: 2,
-    type: "Water Quality",
-    village: "Brahmaputra Village",
-    turbidity: 8.5,
-    risk: "low",
-    date: "2024-01-14",
-  },
-  {
-    id: 3,
-    type: "Health Report",
-    village: "Majuli Village",
-    cases: 1,
-    symptoms: "Stomach Pain",
-    date: "2024-01-13",
-    severity: "low",
-  },
-]
-
-const activeAlerts = [
-  {
-    id: 1,
-    title: "Water Contamination Alert",
-    village: "Dibrugarh Village",
-    severity: "high",
-    date: "2024-01-15",
-  },
-  {
-    id: 2,
-    title: "Seasonal Flu Outbreak",
-    village: "Tezpur Village",
-    severity: "moderate",
-    date: "2024-01-14",
-  },
-]
+// Active alerts placeholder for now
+const activeAlerts: any[] = []
 
 export default function DashboardPage() {
+  const [recentReports, setRecentReports] = useState<any[]>([])
+  const [totalReports, setTotalReports] = useState<number | null>(null)
+  const [waterReportsCount, setWaterReportsCount] = useState<number | null>(null)
+  const [healthTrendsData, setHealthTrendsData] = useState<Array<{ month: string; cases: number; recovered: number }>>([])
+  const [waterQualityData, setWaterQualityData] = useState<Array<{ name: string; value: number; color: string }>>([])
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        // Fetch enough rows for meaningful charts (limit=100) and reuse for recent lists
+        const [healthRes, waterRes] = await Promise.all([
+          fetch('/api/reports/health?limit=100', { cache: 'no-store' }),
+          fetch('/api/reports/water?limit=100', { cache: 'no-store' }),
+        ])
+
+        const healthJson = healthRes.ok ? await healthRes.json() : { reports: [] }
+        const waterJson = waterRes.ok ? await waterRes.json() : { reports: [] }
+
+        const healthListAll = (healthJson.reports || [])
+        const waterListAll = (waterJson.reports || [])
+
+        // Build recent lists (top 5 each) for activity section
+        const healthList = healthListAll.slice(0, 5).map((r: any) => ({
+          id: `h-${r.id}`,
+          type: 'Health Report',
+          village: r.village_name ?? 'Unknown',
+          cases: '—',
+          symptoms: r.symptoms ?? '—',
+          severity: (r.severity === 'medium' ? 'moderate' : r.severity) ?? 'low',
+          created_at: r.created_at,
+          date: formatIST(r.created_at),
+        }))
+
+        const mapRisk = (level?: string) => {
+          const v = (level || '').toLowerCase()
+          if (v === 'safe') return 'low'
+          if (v === 'moderate') return 'moderate'
+          if (v === 'unsafe' || v === 'critical') return 'high'
+          return 'moderate'
+        }
+
+        const waterList = waterListAll.slice(0, 5).map((r: any) => ({
+          id: `w-${r.id}`,
+          type: 'Water Quality',
+          village: r.location ?? 'Unknown',
+          turbidity: r.turbidity ?? '—',
+          risk: mapRisk(r.contamination_level || r.risk_level),
+          created_at: r.created_at,
+          date: formatIST(r.created_at),
+        }))
+
+        // Combine and sort by date desc (best-effort)
+        const combined = [...healthList, ...waterList]
+        combined.sort((a: any, b: any) => {
+          const da = new Date(a.created_at).getTime()
+          const db = new Date(b.created_at).getTime()
+          return db - da
+        })
+
+        setRecentReports(combined)
+        setTotalReports(healthListAll.length + waterListAll.length)
+        setWaterReportsCount(waterListAll.length)
+
+        // ----- Build Health Trends (monthly) -----
+        const monthKey = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+        const labelFor = (key: string) => {
+          const [y, m] = key.split('-').map(Number)
+          const dt = new Date(Date.UTC(y, (m || 1) - 1, 1))
+          return dt.toLocaleString('en-US', { month: 'short', year: 'numeric' })
+        }
+
+        const trendMap = new Map<string, { cases: number; recovered: number }>()
+        for (const r of healthListAll) {
+          const when = r.incident_date ? new Date(r.incident_date) : new Date(r.created_at)
+          const key = monthKey(when)
+          const prev = trendMap.get(key) || { cases: 0, recovered: 0 }
+          const cases = Number(r.cases ?? 0)
+          // If status is explicitly 'recovered', count them; otherwise 0.
+          const recovered = (String(r.status || '').toLowerCase() === 'recovered') ? cases : 0
+          trendMap.set(key, { cases: prev.cases + (Number.isFinite(cases) ? cases : 0), recovered: prev.recovered + recovered })
+        }
+        const trendArr = Array.from(trendMap.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .slice(-6) // last 6 months
+          .map(([key, val]) => ({ month: labelFor(key), cases: val.cases, recovered: val.recovered }))
+        setHealthTrendsData(trendArr)
+
+        // ----- Build Water Quality Distribution -----
+        const counts: Record<'safe' | 'moderate' | 'unsafe' | 'critical', number> = { safe: 0, moderate: 0, unsafe: 0, critical: 0 }
+        const normalizeLevel = (lvl?: string): 'safe' | 'moderate' | 'unsafe' | 'critical' => {
+          const v = String(lvl || '').toLowerCase()
+          if (v === 'safe' || v === 'low') return 'safe'
+          if (v === 'moderate' || v === 'medium') return 'moderate'
+          if (v === 'unsafe' || v === 'high') return 'unsafe'
+          if (v === 'critical') return 'critical'
+          return 'moderate'
+        }
+        for (const r of waterListAll) {
+          const cat = normalizeLevel(r.contamination_level || r.risk_level)
+          counts[cat] = (counts[cat] || 0) + 1
+        }
+        const total = Object.values(counts).reduce((a, b) => a + b, 0)
+        if (total > 0) {
+          type Key = 'safe' | 'moderate' | 'unsafe' | 'critical'
+          const data = [
+            { name: 'Safe', key: 'safe' as Key, color: '#22c55e' },
+            { name: 'Moderate', key: 'moderate' as Key, color: '#eab308' },
+            { name: 'Unsafe', key: 'unsafe' as Key, color: '#ef4444' },
+            { name: 'Critical', key: 'critical' as Key, color: '#8b5cf6' },
+          ]
+            .filter(d => counts[d.key] > 0)
+            .map(d => ({ name: d.name, value: Math.round((counts[d.key] / total) * 100), color: d.color }))
+          setWaterQualityData(data)
+        } else {
+          setWaterQualityData([])
+        }
+      } catch (e) {
+        console.error('Failed to load dashboard reports', e)
+      }
+    }
+    load()
+    const id = setInterval(load, 60_000)
+    return () => clearInterval(id)
+  }, [])
   return (
     <AuthGuard>
       <DashboardLayout>
@@ -92,10 +159,8 @@ export default function DashboardPage() {
                 <Activity className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">1,234</div>
-                <p className="text-xs text-muted-foreground">
-                  <span className="text-green-600">+12%</span> from last month
-                </p>
+                <div className="text-2xl font-bold">{totalReports ?? '—'}</div>
+                <p className="text-xs text-muted-foreground">{totalReports != null ? 'Last 5 per type' : 'Awaiting data'}</p>
               </CardContent>
             </Card>
 
@@ -105,10 +170,8 @@ export default function DashboardPage() {
                 <Droplets className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">89</div>
-                <p className="text-xs text-muted-foreground">
-                  <span className="text-green-600">65%</span> safe quality
-                </p>
+                <div className="text-2xl font-bold">{waterReportsCount ?? '—'}</div>
+                <p className="text-xs text-muted-foreground">{waterReportsCount != null ? 'Recent water reports' : 'Awaiting data'}</p>
               </CardContent>
             </Card>
 
@@ -118,10 +181,8 @@ export default function DashboardPage() {
                 <AlertTriangle className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">7</div>
-                <p className="text-xs text-muted-foreground">
-                  <span className="text-red-600">2 high priority</span>
-                </p>
+                <div className="text-2xl font-bold">—</div>
+                <p className="text-xs text-muted-foreground">Awaiting data</p>
               </CardContent>
             </Card>
 
@@ -131,10 +192,8 @@ export default function DashboardPage() {
                 <Users className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">156</div>
-                <p className="text-xs text-muted-foreground">
-                  <span className="text-green-600">+8</span> new this month
-                </p>
+                <div className="text-2xl font-bold">—</div>
+                <p className="text-xs text-muted-foreground">Awaiting data</p>
               </CardContent>
             </Card>
           </div>
@@ -184,16 +243,22 @@ export default function DashboardPage() {
                 <CardDescription>Monthly health cases and recovery rates</CardDescription>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={healthTrendsData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="month" />
-                    <YAxis />
-                    <Tooltip />
-                    <Bar dataKey="cases" fill="hsl(var(--chart-1))" name="Cases" />
-                    <Bar dataKey="recovered" fill="hsl(var(--chart-2))" name="Recovered" />
-                  </BarChart>
-                </ResponsiveContainer>
+                {healthTrendsData.length === 0 ? (
+                  <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">
+                    No trend data available yet.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={healthTrendsData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="month" />
+                      <YAxis />
+                      <Tooltip />
+                      <Bar dataKey="cases" fill="hsl(var(--chart-1))" name="Cases" />
+                      <Bar dataKey="recovered" fill="hsl(var(--chart-2))" name="Recovered" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </CardContent>
             </Card>
 
@@ -204,34 +269,42 @@ export default function DashboardPage() {
                 <CardDescription>Current status of water sources</CardDescription>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={300}>
-                  <PieChart>
-                    <Pie
-                      data={waterQualityData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={100}
-                      paddingAngle={5}
-                      dataKey="value"
-                    >
-                      {waterQualityData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
+                {waterQualityData.length === 0 ? (
+                  <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">
+                    No water quality distribution data yet.
+                  </div>
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <PieChart>
+                        <Pie
+                          data={waterQualityData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={100}
+                          paddingAngle={5}
+                          dataKey="value"
+                        >
+                          {waterQualityData.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="flex justify-center gap-4 mt-4">
+                      {waterQualityData.map((item, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
+                          <span className="text-sm">
+                            {item.name}: {item.value}%
+                          </span>
+                        </div>
                       ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="flex justify-center gap-4 mt-4">
-                  {waterQualityData.map((item, index) => (
-                    <div key={index} className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
-                      <span className="text-sm">
-                        {item.name}: {item.value}%
-                      </span>
                     </div>
-                  ))}
-                </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -253,49 +326,55 @@ export default function DashboardPage() {
                 </Button>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {recentReports.map((report) => (
-                    <div key={report.id} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center">
-                          {report.type === "Health Report" ? (
-                            <Activity className="h-5 w-5 text-primary" />
-                          ) : (
-                            <Droplets className="h-5 w-5 text-primary" />
-                          )}
+                {recentReports.length === 0 ? (
+                  <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">
+                    No recent reports yet.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {recentReports.map((report) => (
+                      <div key={report.id} className="flex items-center justify-between p-3 border rounded-lg">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center">
+                            {report.type === "Health Report" ? (
+                              <Activity className="h-5 w-5 text-primary" />
+                            ) : (
+                              <Droplets className="h-5 w-5 text-primary" />
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-medium">{report.village}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {report.type === "Health Report"
+                                ? `${report.cases} cases - ${report.symptoms}`
+                                : `Turbidity: ${report.turbidity} NTU`}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-medium">{report.village}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {report.type === "Health Report"
-                              ? `${report.cases} cases - ${report.symptoms}`
-                              : `Turbidity: ${report.turbidity} NTU`}
-                          </p>
+                        <div className="text-right">
+                          <Badge
+                            variant={
+                              report.type === "Health Report"
+                                ? report.severity === "high"
+                                  ? "destructive"
+                                  : report.severity === "moderate"
+                                    ? "default"
+                                    : "secondary"
+                                : report.risk === "high"
+                                  ? "destructive"
+                                  : report.risk === "moderate"
+                                    ? "default"
+                                    : "secondary"
+                            }
+                          >
+                            {report.type === "Health Report" ? report.severity : report.risk}
+                          </Badge>
+                          <p className="text-xs text-muted-foreground mt-1">{report.date}</p>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <Badge
-                          variant={
-                            report.type === "Health Report"
-                              ? report.severity === "high"
-                                ? "destructive"
-                                : report.severity === "moderate"
-                                  ? "default"
-                                  : "secondary"
-                              : report.risk === "high"
-                                ? "destructive"
-                                : report.risk === "moderate"
-                                  ? "default"
-                                  : "secondary"
-                          }
-                        >
-                          {report.type === "Health Report" ? report.severity : report.risk}
-                        </Badge>
-                        <p className="text-xs text-muted-foreground mt-1">{report.date}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -314,31 +393,37 @@ export default function DashboardPage() {
                 </Button>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {activeAlerts.map((alert) => (
-                    <div key={alert.id} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                            alert.severity === "high" ? "bg-red-100" : "bg-yellow-100"
-                          }`}
-                        >
-                          <AlertTriangle
-                            className={`h-5 w-5 ${alert.severity === "high" ? "text-red-600" : "text-yellow-600"}`}
-                          />
+                {activeAlerts.length === 0 ? (
+                  <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">
+                    No active alerts.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {activeAlerts.map((alert) => (
+                      <div key={alert.id} className="flex items-center justify-between p-3 border rounded-lg">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                              alert.severity === "high" ? "bg-red-100" : "bg-yellow-100"
+                            }`}
+                          >
+                            <AlertTriangle
+                              className={`h-5 w-5 ${alert.severity === "high" ? "text-red-600" : "text-yellow-600"}`}
+                            />
+                          </div>
+                          <div>
+                            <p className="font-medium">{alert.title}</p>
+                            <p className="text-sm text-muted-foreground">{alert.village}</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-medium">{alert.title}</p>
-                          <p className="text-sm text-muted-foreground">{alert.village}</p>
+                        <div className="text-right">
+                          <Badge variant={alert.severity === "high" ? "destructive" : "default"}>{alert.severity}</Badge>
+                          <p className="text-xs text-muted-foreground mt-1">{alert.date}</p>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <Badge variant={alert.severity === "high" ? "destructive" : "default"}>{alert.severity}</Badge>
-                        <p className="text-xs text-muted-foreground mt-1">{alert.date}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>

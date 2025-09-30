@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { formatISTDate } from "@/lib/utils"
 
 interface UserProfile {
   id: number;
@@ -235,13 +236,10 @@ export function UserProfile({ compact = false }: UserProfileProps) {
             <Phone className="w-4 h-4 text-muted-foreground" />
             <span className="text-muted-foreground">{user.phone}</span>
           </div>
-          <div className="flex items-center gap-3 text-sm">
+              <div className="flex items-center gap-3 text-sm">
             <Calendar className="w-4 h-4 text-muted-foreground" />
             <span className="text-muted-foreground">
-              Member since {new Date(user.createdAt).toLocaleDateString('en-US', { 
-                month: 'short', 
-                year: 'numeric' 
-              })}
+              Member since {formatISTDate(user.createdAt)}
             </span>
           </div>
         </div>

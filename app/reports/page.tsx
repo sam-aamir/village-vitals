@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { AuthGuard } from "@/components/auth-guard"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,78 +11,81 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Activity, Droplets, Search, Filter, Download, Eye, Calendar, MapPin, Users } from "lucide-react"
 import Link from "next/link"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { formatIST, formatISTDate, formatISTSmart } from "@/lib/utils"
 
-// Mock data for reports
-const healthReports = [
-  {
-    id: 1,
-    type: "Health Report",
-    village: "Kamakhya Village",
-    state: "Assam",
-    cases: 5,
-    symptoms: ["Fever", "Headache", "Body Ache"],
-    date: "2024-01-15",
-    severity: "moderate",
-    status: "under-review",
-    reporter: "Dr. Priya Sharma",
-  },
-  {
-    id: 2,
-    type: "Health Report",
-    village: "Majuli Village",
-    state: "Assam",
-    cases: 2,
-    symptoms: ["Stomach Pain", "Nausea"],
-    date: "2024-01-14",
-    severity: "low",
-    status: "resolved",
-    reporter: "Health Worker Ram",
-  },
-  {
-    id: 3,
-    type: "Health Report",
-    village: "Dibrugarh Village",
-    state: "Assam",
-    cases: 8,
-    symptoms: ["Fever", "Cough", "Difficulty Breathing"],
-    date: "2024-01-13",
-    severity: "high",
-    status: "active",
-    reporter: "Community Member",
-  },
-]
-
-const waterReports = [
-  {
-    id: 4,
-    type: "Water Quality",
-    village: "Brahmaputra Village",
-    state: "Assam",
-    turbidity: 8.5,
-    contamination: "Low",
-    risk: "low",
-    date: "2024-01-15",
-    status: "safe",
-    reporter: "Water Inspector",
-  },
-  {
-    id: 5,
-    type: "Water Quality",
-    village: "Tezpur Village",
-    state: "Assam",
-    turbidity: 15.2,
-    contamination: "Moderate",
-    risk: "moderate",
-    date: "2024-01-14",
-    status: "monitoring",
-    reporter: "Health Worker",
-  },
-]
+// Data loaded from backend
+const initialHealth: Array<any> = []
+const initialWater: Array<any> = []
 
 export default function ReportsPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [filterState, setFilterState] = useState("all")
   const [filterStatus, setFilterStatus] = useState("all")
+  const [healthReports, setHealthReports] = useState<any[]>(initialHealth)
+  const [waterReports, setWaterReports] = useState<any[]>(initialWater)
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState<{ type: 'health' | 'water'; data: any } | null>(null)
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [h, w] = await Promise.all([
+          fetch('/api/reports/health?limit=50', { cache: 'no-store' }),
+          fetch('/api/reports/water?limit=50', { cache: 'no-store' }),
+        ])
+        if (h.ok) {
+          const hj = await h.json()
+          setHealthReports(hj.reports || [])
+        }
+        if (w.ok) {
+          const wj = await w.json()
+          setWaterReports(wj.reports || [])
+        }
+      } catch (e) {
+        console.error('Failed to load reports', e)
+      }
+    }
+    load()
+  }, [])
+
+  const matchesSearch = (text: string) => text?.toLowerCase().includes(searchTerm.toLowerCase())
+  const healthFiltered = useMemo(() => {
+    return (healthReports || []).filter((r: any) => {
+      const okSearch = !searchTerm || matchesSearch(r.village_name || '') || matchesSearch(r.symptoms || '')
+      const okState = filterState === 'all' || (r.state && r.state.toLowerCase() === filterState)
+      const okStatus = filterStatus === 'all' || (r.status && r.status === filterStatus)
+      return okSearch && okState && okStatus
+    })
+  }, [healthReports, searchTerm, filterState, filterStatus])
+  const waterFiltered = useMemo(() => {
+    return (waterReports || []).filter((r: any) => {
+      const okSearch = !searchTerm || matchesSearch(r.location || '')
+      const okState = filterState === 'all' || (r.state && r.state.toLowerCase() === filterState)
+      const okStatus = filterStatus === 'all' || (r.status && r.status === filterStatus)
+      return okSearch && okState && okStatus
+    })
+  }, [waterReports, searchTerm, filterState, filterStatus])
+
+  const openDetails = (type: 'health' | 'water', data: any) => {
+    setSelected({ type, data })
+    setOpen(true)
+  }
+
+  const deleteSelected = async () => {
+    if (!selected) return
+    const endpoint = selected.type === 'health' ? '/api/reports/health' : '/api/reports/water'
+    const id = selected.data.id
+    const res = await fetch(`${endpoint}?id=${id}`, { method: 'DELETE' })
+    if (res.ok) {
+      if (selected.type === 'health') setHealthReports((prev) => prev.filter((r) => r.id !== id))
+      else setWaterReports((prev) => prev.filter((r) => r.id !== id))
+      setOpen(false)
+      setSelected(null)
+    } else {
+      alert('Failed to delete report')
+    }
+  }
 
   const getSeverityColor = (severity: string) => {
     switch (severity) {
@@ -165,9 +168,14 @@ export default function ReportsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All States</SelectItem>
+                    <SelectItem value="arunachal-pradesh">Arunachal Pradesh</SelectItem>
                     <SelectItem value="assam">Assam</SelectItem>
                     <SelectItem value="manipur">Manipur</SelectItem>
+                    <SelectItem value="meghalaya">Meghalaya</SelectItem>
                     <SelectItem value="mizoram">Mizoram</SelectItem>
+                    <SelectItem value="nagaland">Nagaland</SelectItem>
+                    <SelectItem value="sikkim">Sikkim</SelectItem>
+                    <SelectItem value="tripura">Tripura</SelectItem>
                   </SelectContent>
                 </Select>
                 <Select value={filterStatus} onValueChange={setFilterStatus}>
@@ -188,11 +196,17 @@ export default function ReportsPage() {
           {/* Reports Tabs */}
           <Tabs defaultValue="health" className="space-y-6">
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="health" className="flex items-center gap-2">
+              <TabsTrigger
+                value="health"
+                className="flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
                 <Activity className="h-4 w-4" />
                 Health Reports
               </TabsTrigger>
-              <TabsTrigger value="water" className="flex items-center gap-2">
+              <TabsTrigger
+                value="water"
+                className="flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
                 <Droplets className="h-4 w-4" />
                 Water Quality
               </TabsTrigger>
@@ -200,114 +214,131 @@ export default function ReportsPage() {
 
             {/* Health Reports */}
             <TabsContent value="health" className="space-y-4">
-              {healthReports.map((report) => (
-                <Card key={report.id} className="animate-slide-up hover:shadow-md transition-shadow">
-                  <CardContent className="p-6">
-                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                      <div className="flex-1">
-                        <div className="flex items-start justify-between mb-3">
+              {healthFiltered.length === 0 ? (
+                <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">No health reports yet.</div>
+              ) : (
+                <div className="space-y-4">
+                  {healthFiltered.map((report) => (
+                    <Card key={report.id} className="cursor-pointer" onClick={() => openDetails('health', report)}>
+                      <CardContent className="p-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                           <div>
-                            <h3 className="font-semibold text-lg flex items-center gap-2">
-                              <MapPin className="h-4 w-4 text-muted-foreground" />
-                              {report.village}, {report.state}
-                            </h3>
-                            <p className="text-sm text-muted-foreground flex items-center gap-2 mt-1">
-                              <Calendar className="h-4 w-4" />
-                              {report.date} • Reported by {report.reporter}
-                            </p>
-                          </div>
-                          <div className="flex gap-2">
-                            <Badge variant={getSeverityColor(report.severity)}>{report.severity}</Badge>
-                            <Badge variant={getStatusColor(report.status)}>{report.status}</Badge>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                          <div className="flex items-center gap-2">
-                            <Users className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm">
-                              <strong>{report.cases}</strong> cases reported
-                            </span>
-                          </div>
-                          <div className="md:col-span-2">
-                            <p className="text-sm text-muted-foreground">Symptoms:</p>
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {report.symptoms.map((symptom) => (
+                            <h3 className="font-semibold">{report.village_name || 'Unknown'}</h3>
+                            <p className="text-sm text-muted-foreground">Submitted {formatIST(report.created_at)}</p>
+                            <div className="flex gap-2 mt-2 flex-wrap">
+                              {(report.symptoms ? String(report.symptoms).split(',').map((s: string) => s.trim()) : []).filter(Boolean).map((symptom: string) => (
                                 <Badge key={symptom} variant="outline" className="text-xs">
                                   {symptom}
                                 </Badge>
                               ))}
                             </div>
                           </div>
+                          <div className="flex items-center gap-3">
+                            <Badge variant={report.severity === "high" ? "destructive" : report.severity === "medium" ? "default" : "secondary"}>
+                              {report.severity}
+                            </Badge>
+                            <Badge variant={report.status === "resolved" ? "outline" : "default"}>{report.status}</Badge>
+                          </div>
                         </div>
-                      </div>
-
-                      <div className="flex gap-2">
-                        <Button variant="outline" size="sm">
-                          <Eye className="h-4 w-4 mr-2" />
-                          View Details
-                        </Button>
-                        <Button size="sm">Take Action</Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </TabsContent>
 
             {/* Water Quality Reports */}
             <TabsContent value="water" className="space-y-4">
-              {waterReports.map((report) => (
-                <Card key={report.id} className="animate-slide-up hover:shadow-md transition-shadow">
-                  <CardContent className="p-6">
-                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                      <div className="flex-1">
-                        <div className="flex items-start justify-between mb-3">
+              {waterFiltered.length === 0 ? (
+                <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">No water reports yet.</div>
+              ) : (
+                <div className="space-y-4">
+                  {waterFiltered.map((report) => (
+                    <Card key={report.id} className="cursor-pointer" onClick={() => openDetails('water', report)}>
+                      <CardContent className="p-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                           <div>
-                            <h3 className="font-semibold text-lg flex items-center gap-2">
-                              <MapPin className="h-4 w-4 text-muted-foreground" />
-                              {report.village}, {report.state}
-                            </h3>
-                            <p className="text-sm text-muted-foreground flex items-center gap-2 mt-1">
-                              <Calendar className="h-4 w-4" />
-                              {report.date} • Tested by {report.reporter}
-                            </p>
+                            <h3 className="font-semibold">{report.location || 'Unknown'}</h3>
+                            <p className="text-sm text-muted-foreground">Submitted {formatIST(report.created_at)}</p>
+                            <div className="text-sm text-muted-foreground mt-2">Turbidity: {report.turbidity ?? '—'} NTU</div>
                           </div>
-                          <div className="flex gap-2">
-                            <Badge variant={getSeverityColor(report.risk)}>{report.risk} risk</Badge>
-                            <Badge variant={getStatusColor(report.status)}>{report.status}</Badge>
+                          <div className="flex items-center gap-3">
+                            <Badge
+                              variant={
+                                (report.contamination_level === 'unsafe' || report.contamination_level === 'critical') ? 'destructive' :
+                                report.contamination_level === 'moderate' ? 'default' : 'secondary'
+                              }
+                            >
+                              {report.contamination_level}
+                            </Badge>
+                            <Badge variant={report.status === "resolved" ? "outline" : "default"}>{report.status}</Badge>
                           </div>
                         </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                          <div>
-                            <p className="text-sm text-muted-foreground">Turbidity</p>
-                            <p className="font-medium">{report.turbidity} NTU</p>
-                          </div>
-                          <div>
-                            <p className="text-sm text-muted-foreground">Contamination Level</p>
-                            <p className="font-medium">{report.contamination}</p>
-                          </div>
-                          <div>
-                            <p className="text-sm text-muted-foreground">Overall Risk</p>
-                            <Badge variant={getSeverityColor(report.risk)}>{report.risk}</Badge>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex gap-2">
-                        <Button variant="outline" size="sm">
-                          <Eye className="h-4 w-4 mr-2" />
-                          View Details
-                        </Button>
-                        <Button size="sm">Schedule Retest</Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </TabsContent>
           </Tabs>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  {selected?.type === 'health' ? 'Health Report Details' : 'Water Report Details'}
+                </DialogTitle>
+                <DialogDescription>
+                  View full details and optionally delete this report.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 text-sm">
+                {selected?.type === 'health' && (
+                  <>
+                    <div><strong>Village:</strong> {selected.data.village_name || 'Unknown'}</div>
+                    <div><strong>State:</strong> {selected.data.state || '—'}</div>
+                    <div><strong>Cases:</strong> {selected.data.cases ?? '—'}</div>
+                    <div><strong>Severity:</strong> {selected.data.severity}</div>
+                    <div><strong>Status:</strong> {selected.data.status}</div>
+                    <div><strong>Symptoms:</strong> {selected.data.symptoms || '—'}</div>
+                    <div><strong>Incident Date:</strong> {selected.data.incident_date ? formatIST(selected.data.incident_date) : '—'}</div>
+                    <div><strong>Created:</strong> {formatIST(selected.data.created_at)}</div>
+                  </>
+                )}
+                {selected?.type === 'water' && (
+                  <>
+                    <div><strong>Location:</strong> {selected.data.location || 'Unknown'}</div>
+                    <div><strong>Source Type:</strong> {selected.data.source_type || '—'}</div>
+                    <div><strong>Submitted At:</strong> {selected.data.created_at ? formatIST(selected.data.created_at) : '—'}</div>
+                    <div><strong>Tested At:</strong> {selected.data.tested_at ? formatISTSmart(selected.data.tested_at) : '—'}</div>
+                    <div><strong>GPS:</strong> {
+                      (selected.data.location_lat != null && selected.data.location_lng != null)
+                        ? `${Number(selected.data.location_lat).toFixed(5)}, ${Number(selected.data.location_lng).toFixed(5)}`
+                        : '—'
+                    }</div>
+                    <div><strong>pH:</strong> {selected.data.ph_level ?? '—'}</div>
+                    <div><strong>Turbidity:</strong> {selected.data.turbidity ?? '—'} NTU</div>
+                    <div><strong>TDS:</strong> {selected.data.tds ?? '—'} mg/L</div>
+                    <div><strong>Chloride:</strong> {selected.data.chloride ?? '—'} mg/L</div>
+                    <div><strong>Coliform:</strong> {selected.data.coliform ?? '—'} CFU/mL</div>
+                    <div><strong>BOD:</strong> {selected.data.bod ?? '—'} mg/L</div>
+                    <div><strong>COD:</strong> {selected.data.cod ?? '—'} mg/L</div>
+                    <div><strong>Nitrate:</strong> {selected.data.nitrate ?? '—'} mg/L</div>
+                    <div><strong>Risk Level:</strong> {selected.data.risk_level || '—'}</div>
+                    <div><strong>Risk Probability:</strong> {selected.data.risk_probability ?? '—'}</div>
+                    <div><strong>Risk Confidence:</strong> {selected.data.risk_confidence ?? '—'}</div>
+                    <div><strong>Contamination:</strong> {selected.data.contamination_level}</div>
+                    <div><strong>Status:</strong> {selected.data.status}</div>
+                    <div><strong>Notes:</strong> {selected.data.notes || '—'}</div>
+                    <div><strong>Created:</strong> {formatIST(selected.data.created_at)}</div>
+                  </>
+                )}
+              </div>
+              <DialogFooter className="justify-between">
+                <Button variant="destructive" onClick={deleteSelected}>Delete</Button>
+                <Button variant="outline" onClick={() => setOpen(false)}>Close</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </DashboardLayout>
     </AuthGuard>

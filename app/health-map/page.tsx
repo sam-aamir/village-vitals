@@ -10,96 +10,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { MapPin, Activity, Droplets, Hospital, Users, Phone, Navigation, Filter } from "lucide-react"
 
-// Mock data for map locations
-const healthIncidents = [
-  {
-    id: 1,
-    type: "health",
-    village: "Kamakhya Village",
-    coordinates: { lat: 26.1445, lng: 91.7362 },
-    cases: 5,
-    symptoms: ["Fever", "Headache"],
-    severity: "moderate",
-    date: "2024-01-15",
-    population: 1200,
-  },
-  {
-    id: 2,
-    type: "health",
-    village: "Majuli Village",
-    coordinates: { lat: 26.951, lng: 94.2224 },
-    cases: 2,
-    symptoms: ["Stomach Pain"],
-    severity: "low",
-    date: "2024-01-14",
-    population: 800,
-  },
-  {
-    id: 3,
-    type: "health",
-    village: "Dibrugarh Village",
-    coordinates: { lat: 27.4728, lng: 94.912 },
-    cases: 8,
-    symptoms: ["Fever", "Cough", "Difficulty Breathing"],
-    severity: "high",
-    date: "2024-01-13",
-    population: 2100,
-  },
-]
-
-const waterSources = [
-  {
-    id: 4,
-    type: "water",
-    village: "Brahmaputra Village",
-    coordinates: { lat: 26.2006, lng: 92.9376 },
-    sourceType: "Well",
-    turbidity: 8.5,
-    risk: "low",
-    date: "2024-01-15",
-  },
-  {
-    id: 5,
-    type: "water",
-    village: "Tezpur Village",
-    coordinates: { lat: 26.6335, lng: 92.7983 },
-    sourceType: "River",
-    turbidity: 15.2,
-    risk: "moderate",
-    date: "2024-01-14",
-  },
-  {
-    id: 6,
-    type: "water",
-    village: "Silchar Village",
-    coordinates: { lat: 24.8333, lng: 92.7789 },
-    sourceType: "Pond",
-    turbidity: 25.8,
-    risk: "high",
-    date: "2024-01-12",
-  },
-]
-
-const healthCenters = [
-  {
-    id: 7,
-    type: "hospital",
-    name: "Guwahati Medical College",
-    coordinates: { lat: 26.1445, lng: 91.7898 },
-    contact: "+91 361 2528008",
-    services: ["Emergency", "General Medicine", "Pediatrics"],
-  },
-  {
-    id: 8,
-    type: "hospital",
-    name: "Jorhat Medical College",
-    coordinates: { lat: 26.7509, lng: 94.2037 },
-    contact: "+91 376 2370012",
-    services: ["Emergency", "Surgery", "Cardiology"],
-  },
-]
-
-const allLocations = [...healthIncidents, ...waterSources, ...healthCenters]
+// Data will be loaded from backend later; keep empty for now
+const healthIncidents: Array<any> = []
+const waterSources: Array<any> = []
+const healthCenters: Array<any> = []
+const allLocations: Array<any> = []
 
 export default function HealthMapPage() {
   const [selectedLocation, setSelectedLocation] = useState<any>(null)
@@ -193,7 +108,7 @@ export default function HealthMapPage() {
                       <Checkbox
                         id="health-incidents"
                         checked={showHealthIncidents}
-                        onCheckedChange={setShowHealthIncidents}
+                        onCheckedChange={(checked) => setShowHealthIncidents(checked === true)}
                       />
                       <label htmlFor="health-incidents" className="text-sm flex items-center gap-2">
                         <Activity className="h-4 w-4 text-red-500" />
@@ -201,7 +116,7 @@ export default function HealthMapPage() {
                       </label>
                     </div>
                     <div className="flex items-center space-x-2">
-                      <Checkbox id="water-sources" checked={showWaterSources} onCheckedChange={setShowWaterSources} />
+                      <Checkbox id="water-sources" checked={showWaterSources} onCheckedChange={(checked) => setShowWaterSources(checked === true)} />
                       <label htmlFor="water-sources" className="text-sm flex items-center gap-2">
                         <Droplets className="h-4 w-4 text-blue-500" />
                         Water Sources
@@ -211,7 +126,7 @@ export default function HealthMapPage() {
                       <Checkbox
                         id="health-centers"
                         checked={showHealthCenters}
-                        onCheckedChange={setShowHealthCenters}
+                        onCheckedChange={(checked) => setShowHealthCenters(checked === true)}
                       />
                       <label htmlFor="health-centers" className="text-sm flex items-center gap-2">
                         <Hospital className="h-4 w-4 text-green-500" />
@@ -286,7 +201,13 @@ export default function HealthMapPage() {
                   </div>
 
                   {/* Map Markers */}
-                  {filteredLocations.map((location, index) => {
+                  {filteredLocations.length === 0 ? (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="p-4 text-sm text-muted-foreground bg-background/70 rounded-md border">
+                        No locations to display.
+                      </div>
+                    </div>
+                  ) : filteredLocations.map((location, index) => {
                     const Icon = getMarkerIcon(location)
                     const colorClass = getMarkerColor(location)
 
@@ -472,10 +393,8 @@ export default function HealthMapPage() {
                 <Activity className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{healthIncidents.length}</div>
-                <p className="text-xs text-muted-foreground">
-                  {healthIncidents.filter((h) => h.severity === "high").length} high priority
-                </p>
+                <div className="text-2xl font-bold">—</div>
+                <p className="text-xs text-muted-foreground">Awaiting data</p>
               </CardContent>
             </Card>
 
@@ -485,10 +404,8 @@ export default function HealthMapPage() {
                 <Droplets className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{waterSources.length}</div>
-                <p className="text-xs text-muted-foreground">
-                  {waterSources.filter((w) => w.risk === "high").length} need immediate attention
-                </p>
+                <div className="text-2xl font-bold">—</div>
+                <p className="text-xs text-muted-foreground">Awaiting data</p>
               </CardContent>
             </Card>
 
@@ -498,8 +415,8 @@ export default function HealthMapPage() {
                 <Hospital className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{healthCenters.length}</div>
-                <p className="text-xs text-muted-foreground">Available for emergency response</p>
+                <div className="text-2xl font-bold">—</div>
+                <p className="text-xs text-muted-foreground">Awaiting data</p>
               </CardContent>
             </Card>
           </div>

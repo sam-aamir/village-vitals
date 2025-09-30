@@ -15,17 +15,17 @@ export default function HomePage() {
           <div className="flex items-center justify-between">
             <Logo size="lg" />
             <nav className="hidden md:flex items-center gap-6">
-              <Link href="#features" className="text-muted-foreground hover:text-foreground transition-colors">
-                Features
-              </Link>
               <Link href="#about" className="text-muted-foreground hover:text-foreground transition-colors">
                 About
+              </Link>
+              <Link href="#features" className="text-muted-foreground hover:text-foreground transition-colors">
+                Features
               </Link>
               <Link href="#contact" className="text-muted-foreground hover:text-foreground transition-colors">
                 Contact
               </Link>
               <Button asChild>
-                <Link href="/login">Get Started</Link>
+                <Link href="/login">Sign In/Register</Link>
               </Button>
               <ThemeToggle />
             </nav>
@@ -49,7 +49,7 @@ export default function HomePage() {
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <Button size="lg" asChild className="animate-slide-up">
-                <Link href="/login">Start Monitoring</Link>
+                <Link href="/login">Get Started</Link>
               </Button>
               <Button size="lg" variant="outline" asChild className="animate-slide-up bg-transparent">
                 <Link href="#features">Learn More</Link>
@@ -153,7 +153,7 @@ export default function HomePage() {
               <div className="text-muted-foreground">Villages Connected</div>
             </div>
             <div className="animate-fade-in">
-              <div className="text-4xl font-bold text-primary mb-2">1000+</div>
+              <div className="text-4xl font-bold text-primary mb-2">100+</div>
               <div className="text-muted-foreground">Health Reports Submitted</div>
             </div>
             <div className="animate-fade-in">

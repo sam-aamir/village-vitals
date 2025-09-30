@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import { AuthGuard } from "@/components/auth-guard"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,48 +16,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { format } from "date-fns"
 import { CalendarIcon, Droplets, AlertTriangle, CheckCircle, TrendingUp, Eye, Loader2 } from "lucide-react"
-import { cn } from "@/lib/utils"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { cn, formatIST, formatISTDate, formatISTSmart } from "@/lib/utils"
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, Area, AreaChart } from "recharts"
 
-// Mock data for water quality trends
-const waterQualityTrends = [
-  { month: "Jan", turbidity: 8.2, nitrate: 12, risk: 15 },
-  { month: "Feb", turbidity: 9.1, nitrate: 20, risk: 18 },
-  { month: "Mar", turbidity: 7.8, nitrate: 10, risk: 12 },
-  { month: "Apr", turbidity: 6.5, nitrate: 15, risk: 8 },
-  { month: "May", turbidity: 8.9, nitrate: 25, risk: 16 },
-  { month: "Jun", turbidity: 5.2, nitrate: 8, risk: 6 },
-]
+// Trends will be computed from recent submissions
 
-const recentTests = [
-  {
-    id: 1,
-    location: "Main Well - Kamakhya Village",
-    turbidity: 8.5,
-    nitrate: 12,
-    risk: "low",
-    date: "2024-01-15",
-    tester: "Water Inspector Ram",
-  },
-  {
-    id: 2,
-    location: "River Source - Majuli Village",
-    turbidity: 15.2,
-    nitrate: 28,
-    risk: "moderate",
-    date: "2024-01-14",
-    tester: "Health Worker Priya",
-  },
-  {
-    id: 3,
-    location: "Community Pump - Dibrugarh",
-    turbidity: 22.8,
-    nitrate: 40,
-    risk: "high",
-    date: "2024-01-13",
-    tester: "Dr. Sharma",
-  },
-]
+// Recent tests will be fetched from backend
+const recentTestsInitial: any[] = []
 
 const getRiskColor = (risk: string) => {
   switch (risk) {
@@ -79,7 +45,9 @@ const predictWaterQualityRisk = async (parameters: {
   bod: number
   cod: number
   nitrate: number
-  ammonia: number
+  ph: number
+  tds: number
+  chloride: number
 }) => {
   try {
     const response = await fetch('/api/predict-water-risk', {
@@ -117,11 +85,101 @@ export default function WaterQualityPage() {
   const [bod, setBod] = useState("")
   const [cod, setCod] = useState("")
   const [nitrate, setNitrate] = useState("")
-  const [ammonia, setAmmonia] = useState("")
+  const [tds, setTds] = useState("")
+  const [ph, setPh] = useState("")
+  const [chloride, setChloride] = useState("")
   const [sourceType, setSourceType] = useState("")
   const [gpsCoordinates, setGpsCoordinates] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [recentTests, setRecentTests] = useState<any[]>(recentTestsInitial)
+
+  useEffect(() => {
+    const loadRecent = async () => {
+      try {
+        const res = await fetch('/api/reports/water?limit=10', { cache: 'no-store' })
+        if (res.ok) {
+          const data = await res.json()
+          setRecentTests(
+            (data.reports || []).map((r: any) => ({
+              id: r.id,
+              location: r.location ?? 'Unknown',
+              date: formatISTDate(r.created_at),
+              submitted_at: formatIST(r.created_at),
+              tested_at: r.tested_at ? formatISTSmart(r.tested_at) : null,
+              created_at_raw: r.created_at,
+              source_type: r.source_type ?? '—',
+              location_lat: r.location_lat ?? null,
+              location_lng: r.location_lng ?? null,
+              ph_level: r.ph_level ?? null,
+              turbidity: r.turbidity ?? null,
+              coliform: r.coliform ?? null,
+              bod: r.bod ?? null,
+              cod: r.cod ?? null,
+              nitrate: r.nitrate ?? null,
+              tds: r.tds ?? null,
+              chloride: r.chloride ?? null,
+              risk: (r.risk_level
+                ? r.risk_level
+                : (r.contamination_level === 'safe')
+                  ? 'low'
+                  : (r.contamination_level === 'unsafe' || r.contamination_level === 'critical')
+                    ? 'high'
+                    : 'moderate') as string,
+              risk_level: r.risk_level ?? null,
+              risk_probability: r.risk_probability ?? null,
+              risk_confidence: r.risk_confidence ?? null,
+              status: r.status ?? 'active',
+              notes: r.notes ?? null,
+              tester: '—',
+            }))
+          )
+        }
+      } catch (e) {
+        console.error('Failed to load recent water reports', e)
+      }
+    }
+    loadRecent()
+  }, [])
+
+  // Aggregate risk counts for dashboard cards
+  const riskCounts = useMemo(() => {
+    const counts = { safe: 0, moderate: 0, high: 0 }
+    for (const t of recentTests) {
+      const rl = String(t.risk || '').toLowerCase()
+      if (rl === 'low') counts.safe++
+      else if (rl === 'moderate') counts.moderate++
+      else if (rl === 'high') counts.high++
+    }
+    return counts
+  }, [recentTests])
+
+  // Compute simple monthly trends (avg turbidity, avg nitrate) from recent tests
+  const trends = useMemo(() => {
+    type Acc = { sumT: number; sumN: number; count: number; label: string }
+    const map = new Map<string, Acc>()
+    for (const t of recentTests) {
+      const raw = t.created_at_raw || t.submitted_at
+      const d = raw ? new Date(raw) : null
+      if (!d || Number.isNaN(d.getTime())) continue
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+      const label = d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', year: 'numeric' })
+      const acc = map.get(key) || { sumT: 0, sumN: 0, count: 0, label }
+      acc.sumT += Number(t.turbidity ?? 0)
+      acc.sumN += Number(t.nitrate ?? 0)
+      acc.count += 1
+      map.set(key, acc)
+    }
+    const rows = Array.from(map.entries())
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .slice(-6) // last 6 months if available
+      .map(([, v]) => ({
+        month: v.label,
+        turbidity: v.count ? Number((v.sumT / v.count).toFixed(2)) : 0,
+        nitrate: v.count ? Number((v.sumN / v.count).toFixed(2)) : 0,
+      }))
+    return rows
+  }, [recentTests])
   const [currentRisk, setCurrentRisk] = useState<{
     level: string
     percentage: number
@@ -131,7 +189,7 @@ export default function WaterQualityPage() {
   const [isLoadingPrediction, setIsLoadingPrediction] = useState(false)
   const [predictionError, setPredictionError] = useState<string | null>(null)
 
-  const hasValues = coliform && turbidity && bod && cod && nitrate && ammonia
+  const hasValues = coliform && turbidity && bod && cod && nitrate && ph && tds && chloride
 
   // Function to get risk prediction from your model
   const getRiskPrediction = async () => {
@@ -147,54 +205,51 @@ export default function WaterQualityPage() {
         bod: Number(bod),
         cod: Number(cod),
         nitrate: Number(nitrate),
-        ammonia: Number(ammonia),
+        ph: Number(ph),
+        tds: Number(tds),
+        chloride: Number(chloride),
       }
 
       const prediction = await predictWaterQualityRisk(parameters)
-      
-      // Assuming your model returns something like:
-      // { risk_level: "high", probability: 0.85, confidence: 0.92 }
-      // Adjust this based on your actual model output format
-      
+
       let riskLevel: string
       let percentage: number
       let color: string
 
       if (prediction.risk_level === "high" || prediction.probability > 0.7) {
         riskLevel = "high"
-        percentage = Math.round(prediction.probability * 100)
+        percentage = Math.round(Number(prediction.probability) * 100)
         color = "red"
       } else if (prediction.risk_level === "moderate" || prediction.probability > 0.4) {
         riskLevel = "moderate"
-        percentage = Math.round(prediction.probability * 100)
+        percentage = Math.round(Number(prediction.probability) * 100)
         color = "yellow"
       } else {
         riskLevel = "low"
-        percentage = Math.round(prediction.probability * 100)
+        percentage = Math.round(Number(prediction.probability) * 100)
         color = "green"
       }
 
       setCurrentRisk({
         level: riskLevel,
-        percentage: percentage,
-        color: color,
-        confidence: prediction.confidence ? Math.round(prediction.confidence * 100) : undefined
+        percentage,
+        color,
+        confidence: prediction.confidence != null ? Math.round(Number(prediction.confidence) * 100) : undefined,
       })
-      
-    } catch (error) {
-      console.error('Prediction error:', error)
-      setPredictionError('Failed to get risk prediction. Using fallback assessment.')
-      
-      // Fallback to original logic if API fails
-      const fallbackRisk = getFallbackRiskLevel({
+    } catch (err: any) {
+      console.error('Prediction error:', err)
+      setPredictionError(typeof err?.message === 'string' ? err.message : 'Prediction failed; using fallback estimate')
+      const fallback = getFallbackRiskLevel({
         coliform: Number(coliform),
         turbidity: Number(turbidity),
         bod: Number(bod),
         cod: Number(cod),
         nitrate: Number(nitrate),
-        ammonia: Number(ammonia),
+        ph: Number(ph),
+        tds: Number(tds),
+        chloride: Number(chloride),
       })
-      setCurrentRisk(fallbackRisk)
+      setCurrentRisk(fallback)
     } finally {
       setIsLoadingPrediction(false)
     }
@@ -207,7 +262,9 @@ export default function WaterQualityPage() {
     bod: number
     cod: number
     nitrate: number
-    ammonia: number
+    ph: number
+    tds: number
+    chloride: number
   }) => {
     let score = 0
 
@@ -219,7 +276,11 @@ export default function WaterQualityPage() {
     if (values.bod > 5) score += 2
     if (values.cod > 10) score += 2
     if (values.nitrate > 50) score += 2
-    if (values.ammonia > 1) score += 2
+    if (values.tds > 1000) score += 2
+    else if (values.tds > 500) score += 1
+    if (values.chloride > 250) score += 2
+    else if (values.chloride > 150) score += 1
+    if (values.ph < 6.5 || values.ph > 8.5) score += 1
 
     if (score <= 3) return { level: "low", percentage: 30, color: "green" }
     if (score <= 6) return { level: "moderate", percentage: 65, color: "yellow" }
@@ -238,7 +299,7 @@ export default function WaterQualityPage() {
       setCurrentRisk(null)
       setPredictionError(null)
     }
-  }, [coliform, turbidity, bod, cod, nitrate, ammonia])
+  }, [coliform, turbidity, bod, cod, nitrate, ph, tds, chloride])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -260,16 +321,67 @@ export default function WaterQualityPage() {
         bod: Number(bod),
         cod: Number(cod),
         nitrate: Number(nitrate),
-        ammonia: Number(ammonia),
+        ph: Number(ph),
+        tds: Number(tds),
+        chloride: Number(chloride),
       },
-      riskAssessment: currentRisk,
+      riskAssessment: currentRisk ? {
+        level: currentRisk.level,
+        percentage: currentRisk.percentage,
+        confidence: currentRisk.confidence ?? null,
+      } : null,
       notes: (document.getElementById('notes') as HTMLTextAreaElement)?.value,
     }
 
     // Submit to your backend
     try {
-      // await submitWaterQualityTest(submissionData)
-      await new Promise((resolve) => setTimeout(resolve, 2000)) // Mock delay
+      const resp = await fetch('/api/reports/water', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(submissionData),
+      })
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}))
+        throw new Error(err.error || 'Failed to save report')
+      }
+      // Refresh recent list after submission
+      const res = await fetch('/api/reports/water?limit=10', { cache: 'no-store' })
+      if (res.ok) {
+        const data = await res.json()
+        setRecentTests(
+          (data.reports || []).map((r: any) => ({
+            id: r.id,
+            location: r.location ?? 'Unknown',
+            date: formatISTDate(r.created_at),
+            submitted_at: formatIST(r.created_at),
+            tested_at: r.tested_at ? formatISTSmart(r.tested_at) : null,
+            source_type: r.source_type ?? '—',
+            location_lat: r.location_lat ?? null,
+            location_lng: r.location_lng ?? null,
+            ph_level: r.ph_level ?? null,
+            turbidity: r.turbidity ?? null,
+            coliform: r.coliform ?? null,
+            bod: r.bod ?? null,
+            cod: r.cod ?? null,
+            nitrate: r.nitrate ?? null,
+            tds: r.tds ?? null,
+            chloride: r.chloride ?? null,
+            risk: (r.risk_level
+              ? r.risk_level
+              : (r.contamination_level === 'safe')
+                ? 'low'
+                : (r.contamination_level === 'unsafe' || r.contamination_level === 'critical')
+                  ? 'high'
+                  : 'moderate') as string,
+            risk_level: r.risk_level ?? null,
+            risk_probability: r.risk_probability ?? null,
+            risk_confidence: r.risk_confidence ?? null,
+            status: r.status ?? 'active',
+            notes: r.notes ?? null,
+            tester: '—',
+          }))
+        )
+      }
       setIsSubmitting(false)
       setIsSubmitted(true)
     } catch (error) {
@@ -321,9 +433,24 @@ export default function WaterQualityPage() {
 
           <Tabs defaultValue="submit" className="space-y-6">
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="submit">Submit Test</TabsTrigger>
-              <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
-              <TabsTrigger value="history">Test History</TabsTrigger>
+              <TabsTrigger
+                value="submit"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
+                Submit Test
+              </TabsTrigger>
+              <TabsTrigger
+                value="dashboard"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
+                Dashboard
+              </TabsTrigger>
+              <TabsTrigger
+                value="history"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
+                Test History
+              </TabsTrigger>
             </TabsList>
 
             {/* Submit Test */}
@@ -346,6 +473,8 @@ export default function WaterQualityPage() {
                             <Button
                               id="test-date"
                               type="button"
+                              aria-haspopup="dialog"
+                              aria-expanded={isDateOpen}
                               variant="outline"
                               className={cn(
                                 "w-full justify-start text-left font-normal",
@@ -372,26 +501,7 @@ export default function WaterQualityPage() {
                             />
                           </PopoverContent>
                         </Popover>
-                        <div className="mt-2">
-                          <Label htmlFor="test-date-native" className="text-xs text-muted-foreground">
-                            Or use native picker
-                          </Label>
-                          <Input
-                            id="test-date-native"
-                            type="date"
-                            value={date ? format(date, "yyyy-MM-dd") : ""}
-                            onChange={(e) => {
-                              const v = e.target.value
-                              if (!v) {
-                                setDate(undefined)
-                                return
-                              }
-                              const parts = v.split("-")
-                              const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
-                              setDate(d)
-                            }}
-                          />
-                        </div>
+                        {/* Removed native date picker to use only the calendar popover */}
                         <input type="hidden" name="testDate" value={date ? date.toISOString() : ""} />
                       </div>
 
@@ -499,13 +609,35 @@ export default function WaterQualityPage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="ammonia">Ammonia (NH₃) (mg/L)</Label>
+                        <Label htmlFor="ph">pH (pH units)</Label>
                         <Input
-                          id="ammonia"
+                          id="ph"
                           type="number"
-                          step="0.1"
-                          value={ammonia}
-                          onChange={(e) => setAmmonia(e.target.value)}
+                          step="0.01"
+                          value={ph}
+                          onChange={(e) => setPh(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="tds">Total Dissolved Solids (TDS) (mg/L)</Label>
+                        <Input
+                          id="tds"
+                          type="number"
+                          step="1"
+                          value={tds}
+                          onChange={(e) => setTds(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="chloride">Chloride (Cl) (mg/L)</Label>
+                        <Input
+                          id="chloride"
+                          type="number"
+                          step="1"
+                          value={chloride}
+                          onChange={(e) => setChloride(e.target.value)}
                           required
                         />
                       </div>
@@ -597,8 +729,8 @@ export default function WaterQualityPage() {
                     <CheckCircle className="h-4 w-4 text-green-600" />
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold text-green-600">65%</div>
-                    <p className="text-xs text-muted-foreground">58 out of 89 sources</p>
+                    <div className="text-2xl font-bold text-green-600">{riskCounts.safe}</div>
+                    <p className="text-xs text-muted-foreground">from last {recentTests.length || 0} tests</p>
                   </CardContent>
                 </Card>
 
@@ -608,8 +740,8 @@ export default function WaterQualityPage() {
                     <AlertTriangle className="h-4 w-4 text-yellow-600" />
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold text-yellow-600">25%</div>
-                    <p className="text-xs text-muted-foreground">22 sources need monitoring</p>
+                    <div className="text-2xl font-bold text-yellow-600">{riskCounts.moderate}</div>
+                    <p className="text-xs text-muted-foreground">from last {recentTests.length || 0} tests</p>
                   </CardContent>
                 </Card>
 
@@ -619,8 +751,8 @@ export default function WaterQualityPage() {
                     <AlertTriangle className="h-4 w-4 text-red-600" />
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold text-red-600">10%</div>
-                    <p className="text-xs text-muted-foreground">9 sources need immediate action</p>
+                    <div className="text-2xl font-bold text-red-600">{riskCounts.high}</div>
+                    <p className="text-xs text-muted-foreground">from last {recentTests.length || 0} tests</p>
                   </CardContent>
                 </Card>
               </div>
@@ -632,21 +764,25 @@ export default function WaterQualityPage() {
                     <CardDescription>Monthly average turbidity levels (NTU)</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <AreaChart data={waterQualityTrends}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="month" />
-                        <YAxis />
-                        <Tooltip />
-                        <Area
-                          type="monotone"
-                          dataKey="turbidity"
-                          stroke="hsl(var(--chart-1))"
-                          fill="hsl(var(--chart-1))"
-                          fillOpacity={0.3}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                    {trends.length === 0 ? (
+                      <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">No turbidity trend data.</div>
+                    ) : (
+                      <ResponsiveContainer width="100%" height={300}>
+                        <AreaChart data={trends}>
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis dataKey="month" />
+                          <YAxis />
+                          <Tooltip />
+                          <Area
+                            type="monotone"
+                            dataKey="turbidity"
+                            stroke="hsl(var(--chart-1))"
+                            fill="hsl(var(--chart-1))"
+                            fillOpacity={0.3}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    )}
                   </CardContent>
                 </Card>
 
@@ -656,15 +792,19 @@ export default function WaterQualityPage() {
                     <CardDescription>Monthly average nitrate levels (mg/L)</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <LineChart data={waterQualityTrends}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="month" />
-                        <YAxis />
-                        <Tooltip />
-                        <Line type="monotone" dataKey="nitrate" stroke="hsl(var(--chart-2))" strokeWidth={3} />
-                      </LineChart>
-                    </ResponsiveContainer>
+                    {trends.length === 0 ? (
+                      <div className="p-6 text-sm text-muted-foreground border rounded-lg text-center">No nitrate trend data.</div>
+                    ) : (
+                      <ResponsiveContainer width="100%" height={300}>
+                        <LineChart data={trends}>
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis dataKey="month" />
+                          <YAxis />
+                          <Tooltip />
+                          <Line type="monotone" dataKey="nitrate" stroke="hsl(var(--chart-2))" strokeWidth={3} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -686,32 +826,80 @@ export default function WaterQualityPage() {
                   </Button>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-4">
-                    {recentTests.map((test) => (
-                      <div key={test.id} className="flex items-center justify-between p-4 border rounded-lg">
-                        <div className="flex items-center gap-4">
-                          <div
-                            className={`w-12 h-12 rounded-lg flex items-center justify-center ${getRiskColor(
-                              test.risk
-                            )}`}
-                          >
-                            <Droplets className="h-6 w-6" />
-                          </div>
-                          <div>
-                            <h4 className="font-medium">{test.location}</h4>
-                            <p className="text-sm text-muted-foreground">
-                              Tested by {test.tester} on {test.date}
-                            </p>
-                            <div className="flex gap-4 mt-1 text-xs text-muted-foreground">
-                              <span>Turbidity: {test.turbidity} NTU</span>
-                              <span>Nitrate: {test.nitrate} mg/L</span>
+                  {recentTests.length === 0 ? (
+                    <div className="p-6 text-sm text-muted-foreground border rounded-lg">
+                      No recent water quality tests yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {recentTests.map((test) => (
+                        <Dialog key={test.id}>
+                          <DialogTrigger asChild>
+                            <div
+                              className="flex items-center justify-between p-4 border rounded-lg cursor-pointer hover:bg-muted/50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Open details for ${test.location}`}
+                            >
+                              <div className="flex items-center gap-4">
+                                <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${getRiskColor(test.risk)}`}>
+                                  <Droplets className="h-6 w-6" />
+                                </div>
+                                <div>
+                                  <h4 className="font-medium">{test.location}</h4>
+                                  <p className="text-sm text-muted-foreground">
+                                    Tested by {test.tester} on {test.date}
+                                  </p>
+                                  <div className="flex flex-wrap gap-4 mt-1 text-xs text-muted-foreground">
+                                    <span>pH: {test.ph_level ?? '—'}</span>
+                                    <span>Turbidity: {test.turbidity ?? '—'} NTU</span>
+                                    <span>TDS: {test.tds ?? '—'} mg/L</span>
+                                    <span>Chloride: {test.chloride ?? '—'} mg/L</span>
+                                    <span>Nitrate: {test.nitrate ?? '—'} mg/L</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <Badge className={getRiskColor(test.risk)}>{String(test.risk).toUpperCase()} RISK</Badge>
                             </div>
-                          </div>
-                        </div>
-                        <Badge className={getRiskColor(test.risk)}>{test.risk.toUpperCase()} RISK</Badge>
-                      </div>
-                    ))}
-                  </div>
+                          </DialogTrigger>
+                          <DialogContent className="sm:max-w-xl">
+                            <DialogHeader>
+                              <DialogTitle>Water Test Details</DialogTitle>
+                              <DialogDescription>
+                                {test.location} • {test.submitted_at}
+                              </DialogDescription>
+                            </DialogHeader>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                              <div><span className="text-muted-foreground">Source:</span> {test.source_type}</div>
+                              <div><span className="text-muted-foreground">Status:</span> {test.status}</div>
+                              <div className="sm:col-span-2"><span className="text-muted-foreground">Risk:</span> <Badge className={getRiskColor(test.risk)}>{String(test.risk).toUpperCase()}</Badge>{test.risk_level ? <span className="ml-2">({test.risk_level}{test.risk_probability != null ? ` • ${Math.round(Number(test.risk_probability))}%` : ''}{test.risk_confidence != null ? ` • conf. ${Math.round(Number(test.risk_confidence))}%` : ''})</span> : null}</div>
+                            </div>
+                            <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
+                              <div>pH: <strong>{test.ph_level ?? '—'}</strong></div>
+                              <div>Turbidity: <strong>{test.turbidity ?? '—'} NTU</strong></div>
+                              <div>TDS: <strong>{test.tds ?? '—'} mg/L</strong></div>
+                              <div>BOD: <strong>{test.bod ?? '—'}</strong></div>
+                              <div>COD: <strong>{test.cod ?? '—'}</strong></div>
+                              <div>Coliform: <strong>{test.coliform ?? '—'} CFU/mL</strong></div>
+                              <div>Chloride: <strong>{test.chloride ?? '—'} mg/L</strong></div>
+                              <div>Nitrate: <strong>{test.nitrate ?? '—'} mg/L</strong></div>
+                            </div>
+                            {(test.location_lat != null && test.location_lng != null) && (
+                              <div className="mt-2 text-sm">
+                                <span className="text-muted-foreground">Coordinates:</span> {test.location_lat}, {test.location_lng}
+                              </div>
+                            )}
+                            {test.notes && (
+                              <div className="mt-3 text-sm">
+                                <div className="text-muted-foreground mb-1">Notes</div>
+                                <div className="whitespace-pre-wrap">{test.notes}</div>
+                              </div>
+                            )}
+                          </DialogContent>
+                        </Dialog>
+                      ))}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>

@@ -6,11 +6,14 @@ import path from 'path'
 
 export async function POST(request: NextRequest) {
   try {
-    const data = await request.json()
-    const { coliform, turbidity, bod, cod, nitrate, ammonia } = data
+  const data = await request.json()
+  const { coliform, turbidity, bod, cod, nitrate, ph, tds, chloride } = data
 
     // Validate input data
-    if (!coliform || !turbidity || !bod || !cod || !nitrate || !ammonia) {
+    if (
+      coliform == null || turbidity == null || bod == null || cod == null || nitrate == null ||
+      ph == null || tds == null || chloride == null
+    ) {
       return NextResponse.json(
         { error: 'Missing required parameters', status: 'error' },
         { status: 400 }
@@ -26,7 +29,9 @@ export async function POST(request: NextRequest) {
       bod.toString(),
       cod.toString(),
       nitrate.toString(),
-      ammonia.toString()
+      ph.toString(),
+      tds.toString(),
+      chloride.toString(),
     ])
 
     return NextResponse.json(prediction)
@@ -42,40 +47,59 @@ export async function POST(request: NextRequest) {
 
 function runPythonScript(scriptPath: string, args: string[]): Promise<any> {
   return new Promise((resolve, reject) => {
-    const pythonProcess = spawn('python', [scriptPath, ...args])
-    
+    const isWin = process.platform === 'win32'
+    const candidates = isWin ? ['py', 'python'] : ['python3', 'python']
+
     let result = ''
     let error = ''
+    let timeout: NodeJS.Timeout | null = null
 
-    pythonProcess.stdout.on('data', (data) => {
-      result += data.toString()
-    })
-
-    pythonProcess.stderr.on('data', (data) => {
-      error += data.toString()
-    })
-
-    pythonProcess.on('close', (code) => {
-      if (code === 0) {
-        try {
-          const parsedResult = JSON.parse(result.trim())
-          resolve(parsedResult)
-        } catch (parseError) {
-          reject(new Error(`Failed to parse Python output: ${result}`))
-        }
-      } else {
-        reject(new Error(`Python script failed with code ${code}: ${error}`))
+    const trySpawn = (index: number) => {
+      if (index >= candidates.length) {
+        return reject(new Error(`No Python interpreter found. Tried: ${candidates.join(', ')}`))
       }
-    })
 
-    pythonProcess.on('error', (err) => {
-      reject(new Error(`Failed to start Python process: ${err.message}`))
-    })
+      const cmd = candidates[index]
+      const child = spawn(cmd, [scriptPath, ...args])
 
-    // Set timeout to prevent hanging
-    setTimeout(() => {
-      pythonProcess.kill()
-      reject(new Error('Python script timeout'))
-    }, 30000) // 30 seconds timeout
+      child.stdout.on('data', (data) => {
+        result += data.toString()
+      })
+
+      child.stderr.on('data', (data) => {
+        error += data.toString()
+      })
+
+      child.on('close', (code) => {
+        if (timeout) clearTimeout(timeout)
+        if (code === 0) {
+          try {
+            const parsed = JSON.parse(result.trim())
+            resolve(parsed)
+          } catch {
+            reject(new Error(`Failed to parse Python output: ${result}`))
+          }
+        } else {
+          reject(new Error(`Python script failed with code ${code}: ${error}`))
+        }
+      })
+
+      child.on('error', (err: NodeJS.ErrnoException) => {
+        // If command not found, try next candidate
+        if (err.code === 'ENOENT') {
+          trySpawn(index + 1)
+        } else {
+          reject(new Error(`Failed to start Python process (${cmd}): ${err.message}`))
+        }
+      })
+
+      // Set timeout to prevent hanging
+      timeout = setTimeout(() => {
+        child.kill()
+        reject(new Error('Python script timeout'))
+      }, 30000)
+    }
+
+    trySpawn(0)
   })
 }

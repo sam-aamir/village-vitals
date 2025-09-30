@@ -35,25 +35,29 @@ const buttonVariants = cva(
   },
 )
 
-function Button({
-  className,
-  variant,
-  size,
-  asChild = false,
-  ...props
-}: React.ComponentProps<'button'> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot : 'button'
+const Button = React.forwardRef<HTMLButtonElement, React.ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants> & { asChild?: boolean }>(
+  (
+    { className, variant, size, asChild = false, type = 'button', ...props },
+    ref,
+  ) => {
+    const Comp = asChild ? Slot : 'button'
 
-  return (
-    <Comp
-      data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
-}
+    // Only set the `type` attribute when rendering a real <button> to avoid
+    // invalid attributes on non-button elements when using `asChild`.
+    const buttonTypeProps = asChild ? {} : { type }
+
+    return (
+      <Comp
+        ref={ref}
+        data-slot="button"
+        className={cn(buttonVariants({ variant, size, className }))}
+        {...buttonTypeProps}
+        {...props}
+      />
+    )
+  },
+)
+Button.displayName = 'Button'
 
 export { Button, buttonVariants }

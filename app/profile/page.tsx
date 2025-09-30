@@ -1,3 +1,4 @@
+import { formatIST, formatISTDate } from "@/lib/utils"
 "use client"
 
 import React, { useState, useEffect } from "react"
@@ -348,13 +349,7 @@ export default function ProfilePage() {
                 <Calendar className="h-5 w-5 text-muted-foreground" />
                 <div>
                   <p className="font-medium">Member Since</p>
-                  <p className="text-sm text-muted-foreground">
-                    {new Date(user.createdAt).toLocaleDateString('en-US', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric'
-                    })}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{formatISTDate(user.createdAt)}</p>
                 </div>
               </div>
 

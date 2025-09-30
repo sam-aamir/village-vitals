@@ -114,8 +114,18 @@ export default function EducationPage() {
 
           <Tabs defaultValue="en" className="w-full">
             <TabsList>
-              <TabsTrigger value="en">English</TabsTrigger>
-              <TabsTrigger value="hi">हिन्दी</TabsTrigger>
+              <TabsTrigger
+                value="en"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
+                English
+              </TabsTrigger>
+              <TabsTrigger
+                value="hi"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary"
+              >
+                हिन्दी
+              </TabsTrigger>
             </TabsList>
 
             {/* English Content */}
