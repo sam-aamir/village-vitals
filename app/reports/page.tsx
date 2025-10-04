@@ -52,7 +52,7 @@ export default function ReportsPage() {
   const matchesSearch = (text: string) => text?.toLowerCase().includes(searchTerm.toLowerCase())
   const healthFiltered = useMemo(() => {
     return (healthReports || []).filter((r: any) => {
-      const okSearch = !searchTerm || matchesSearch(r.village_name || '') || matchesSearch(r.symptoms || '')
+  const okSearch = !searchTerm || matchesSearch(r.village_name || '') || matchesSearch(r.symptoms || '') || matchesSearch(r.submitter_identifier || '') || matchesSearch(r.submitter_name || '')
       const okState = filterState === 'all' || (r.state && r.state.toLowerCase() === filterState)
       const okStatus = filterStatus === 'all' || (r.status && r.status === filterStatus)
       return okSearch && okState && okStatus
@@ -300,7 +300,11 @@ export default function ReportsPage() {
                     <div><strong>Severity:</strong> {selected.data.severity}</div>
                     <div><strong>Status:</strong> {selected.data.status}</div>
                     <div><strong>Symptoms:</strong> {selected.data.symptoms || '—'}</div>
-                    <div><strong>Incident Date:</strong> {selected.data.incident_date ? formatIST(selected.data.incident_date) : '—'}</div>
+                    <div><strong>Additional Notes:</strong> {selected.data.description || '—'}</div>
+                    <div><strong>Submitter Name:</strong> {selected.data.submitter_name || '—'}</div>
+                    <div><strong>Submitter ID:</strong> {selected.data.submitter_identifier || '—'}</div>
+                    <div><strong>Contact Info:</strong> {selected.data.contact_info || '—'}</div>
+                    <div><strong>Incident Date:</strong> {selected.data.incident_date ? formatISTDate(selected.data.incident_date) : '—'}</div>
                     <div><strong>Created:</strong> {formatIST(selected.data.created_at)}</div>
                   </>
                 )}
@@ -309,7 +313,7 @@ export default function ReportsPage() {
                     <div><strong>Location:</strong> {selected.data.location || 'Unknown'}</div>
                     <div><strong>Source Type:</strong> {selected.data.source_type || '—'}</div>
                     <div><strong>Submitted At:</strong> {selected.data.created_at ? formatIST(selected.data.created_at) : '—'}</div>
-                    <div><strong>Tested At:</strong> {selected.data.tested_at ? formatISTSmart(selected.data.tested_at) : '—'}</div>
+                    <div><strong>Tested At:</strong> {selected.data.tested_at ? formatISTDate(selected.data.tested_at) : '—'}</div>
                     <div><strong>GPS:</strong> {
                       (selected.data.location_lat != null && selected.data.location_lng != null)
                         ? `${Number(selected.data.location_lat).toFixed(5)}, ${Number(selected.data.location_lng).toFixed(5)}`

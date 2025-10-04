@@ -1,13 +1,23 @@
 import nodemailer from 'nodemailer';
 
+// Fallback credentials (as requested) in case environment variables are missing.
+// ⚠️ Keeping credentials in source code is insecure—prefer environment variables for production.
+const FALLBACK_EMAIL_USER = 'villagevitals06@gmail.com';
+const FALLBACK_EMAIL_PASS = 'wckd hojq xfqd mdra';
+
+const EMAIL_USER = process.env.EMAIL_USER ?? FALLBACK_EMAIL_USER;
+const EMAIL_PASS = process.env.EMAIL_PASS ?? FALLBACK_EMAIL_PASS;
+const EMAIL_HOST = process.env.EMAIL_HOST ?? 'smtp.gmail.com';
+const EMAIL_PORT = Number(process.env.EMAIL_PORT ?? '587');
+
 // Create transporter
 const transporter = nodemailer.createTransport({
-  host: process.env.EMAIL_HOST,
-  port: Number(process.env.EMAIL_PORT),
+  host: EMAIL_HOST,
+  port: EMAIL_PORT,
   secure: false, // true for 465, false for other ports
   auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
+    user: EMAIL_USER,
+    pass: EMAIL_PASS,
   },
 });
 
@@ -16,7 +26,7 @@ export async function sendOTPEmail(email: string, otpCode: string, userName: str
     const mailOptions = {
       from: {
         name: 'VillageVitals',
-        address: process.env.EMAIL_USER || 'noreply@villagevitals.com',
+        address: EMAIL_USER || 'noreply@villagevitals.com',
       },
       to: email,
       subject: 'Verify Your VillageVitals Account - OTP Code',
@@ -103,7 +113,7 @@ export async function sendWelcomeEmail(email: string, userName: string) {
     const mailOptions = {
       from: {
         name: 'VillageVitals',
-        address: process.env.EMAIL_USER || 'noreply@villagevitals.com',
+        address: EMAIL_USER || 'noreply@villagevitals.com',
       },
       to: email,
       subject: 'Welcome to VillageVitals - Account Verified Successfully!',

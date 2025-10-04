@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AuthGuard } from "@/components/auth-guard"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,12 +9,14 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { MapPin, Activity, Droplets, Hospital, Users, Phone, Navigation, Filter } from "lucide-react"
+import dynamic from "next/dynamic"
+const LeafletMap = dynamic(() => import("@/components/map/leaflet-map"), { ssr: false }) as any
+const LeafletStyles = dynamic(() => import("@/components/map/leaflet-styles"), { ssr: false })
 
-// Data will be loaded from backend later; keep empty for now
+// Data loaded from backend
 const healthIncidents: Array<any> = []
 const waterSources: Array<any> = []
 const healthCenters: Array<any> = []
-const allLocations: Array<any> = []
 
 export default function HealthMapPage() {
   const [selectedLocation, setSelectedLocation] = useState<any>(null)
@@ -22,6 +24,139 @@ export default function HealthMapPage() {
   const [showWaterSources, setShowWaterSources] = useState(true)
   const [showHealthCenters, setShowHealthCenters] = useState(true)
   const [severityFilter, setSeverityFilter] = useState("all")
+  const [allLocations, setAllLocations] = useState<any[]>([])
+
+  // Summary counts
+  const [healthCount, setHealthCount] = useState<number | null>(null)
+  const [waterCount, setWaterCount] = useState<number | null>(null)
+  const [facilityCount, setFacilityCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    const fetchCounts = async () => {
+      try {
+        const [hrRes, wrRes] = await Promise.all([
+          fetch("/api/reports/health?limit=1000", { cache: "no-store" }),
+          fetch("/api/reports/water?limit=1000", { cache: "no-store" }),
+        ])
+
+        const hrJson = await hrRes.json().catch(() => ({}))
+        const wrJson = await wrRes.json().catch(() => ({}))
+
+        const hrList: any[] = Array.isArray(hrJson?.reports) ? hrJson.reports : []
+        const wrList: any[] = Array.isArray(wrJson?.reports) ? wrJson.reports : []
+
+        const activeHealth = hrList.filter((r) => (r?.status || "").toLowerCase() !== "resolved").length
+        const activeWater = wrList.filter((r) => (r?.status || "").toLowerCase() !== "resolved").length
+
+        setHealthCount(activeHealth)
+        setWaterCount(activeWater)
+
+        // No facilities table exists yet; show 0 (can be wired later when model is added)
+        setFacilityCount(0)
+
+        // Normalize values for map markers
+        const normalizeSev = (s?: string) => {
+          const v = (s || '').toLowerCase()
+          if (v === 'medium' || v === 'moderate') return 'moderate'
+          if (v === 'high' || v === 'critical') return 'high'
+          return 'low'
+        }
+        const normalizeRisk = (s?: string) => {
+          const v = (s || '').toLowerCase()
+          if (v === 'unsafe' || v === 'high' || v === 'critical') return 'high'
+          if (v === 'moderate') return 'moderate'
+          // map 'safe' and missing to low
+          return 'low'
+        }
+
+        const healthMarkers = hrList.map((r) => ({
+          id: `health-${r.id}`,
+          type: 'health',
+          village: r.village_name || 'Unknown',
+          cases: typeof r.cases === 'number' ? r.cases : undefined,
+          population: undefined,
+          symptoms: typeof r.symptoms === 'string' ? r.symptoms.split(',').map((s: string) => s.trim()).filter(Boolean) : [],
+          severity: normalizeSev(r.severity),
+          date: r.incident_date || r.created_at,
+          location_lat: r.location_lat ?? null,
+          location_lng: r.location_lng ?? null,
+          state: r.state || null,
+        }))
+
+        const waterMarkers = wrList.map((r) => ({
+          id: `water-${r.id}`,
+          type: 'water',
+          village: r.location || 'Unknown',
+          sourceType: r.source_type || undefined,
+          turbidity: r.turbidity ?? undefined,
+          risk: normalizeRisk(r.risk_level),
+          date: r.tested_at || r.created_at,
+          location_lat: r.location_lat ?? null,
+          location_lng: r.location_lng ?? null,
+        }))
+
+        let markers = [...healthMarkers, ...waterMarkers]
+        setAllLocations(markers)
+
+        // Fallback geocoding for items missing coordinates
+        const missing = markers.filter(m => (m.location_lat == null || m.location_lng == null) && (m.village && m.village !== 'Unknown'))
+        if (missing.length > 0 && typeof window !== 'undefined') {
+          // Simple localStorage cache to avoid repeated lookups
+          const cacheKey = 'vv_geo_cache_v1'
+          const cache: Record<string, { lat: number; lng: number }> = (() => {
+            try { return JSON.parse(localStorage.getItem(cacheKey) || '{}') } catch { return {} }
+          })()
+
+          const queryFor = (m: any) => {
+            const parts = [m.village]
+            if (m.state) parts.push(m.state)
+            parts.push('India')
+            return parts.filter(Boolean).join(', ')
+          }
+
+          const geocode = async (q: string) => {
+            const cached = cache[q]
+            if (cached) return cached
+            try {
+              const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1`
+              const res = await fetch(url, { headers: { 'Accept': 'application/json' } })
+              const arr = await res.json()
+              if (Array.isArray(arr) && arr[0]) {
+                const lat = Number(arr[0].lat)
+                const lng = Number(arr[0].lon)
+                if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                  cache[q] = { lat, lng }
+                  localStorage.setItem(cacheKey, JSON.stringify(cache))
+                  return { lat, lng }
+                }
+              }
+            } catch {}
+            return null
+          }
+
+          // Geocode sequentially to be polite to the service
+          for (const m of missing) {
+            const q = queryFor(m)
+            const res = await geocode(q)
+            if (res) {
+              markers = markers.map((x) => x.id === m.id ? { ...x, location_lat: res.lat, location_lng: res.lng } : x)
+              setAllLocations(markers)
+            }
+          }
+        }
+      } catch (e) {
+        // Fail closed with zeros so UI never shows blanks
+        setHealthCount(0)
+        setWaterCount(0)
+        setFacilityCount(0)
+        setAllLocations([])
+      }
+    }
+
+    fetchCounts()
+    const id = setInterval(fetchCounts, 60_000)
+    return () => clearInterval(id)
+  }, [])
 
   const getMarkerColor = (item: any) => {
     if (item.type === "health") {
@@ -184,65 +319,23 @@ export default function HealthMapPage() {
                 <CardDescription>Click on markers to view detailed information about each location</CardDescription>
               </CardHeader>
               <CardContent>
-                {/* Simulated Map Interface */}
-                <div className="relative bg-muted/30 rounded-lg h-96 overflow-hidden">
-                  {/* Map Background */}
-                  <div className="absolute inset-0 bg-gradient-to-br from-green-100 to-blue-100">
-                    <div className="absolute inset-0 opacity-20">
-                      <svg width="100%" height="100%" className="text-muted-foreground/20">
-                        <defs>
-                          <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" strokeWidth="1" />
-                          </pattern>
-                        </defs>
-                        <rect width="100%" height="100%" fill="url(#grid)" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  {/* Map Markers */}
-                  {filteredLocations.length === 0 ? (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="p-4 text-sm text-muted-foreground bg-background/70 rounded-md border">
-                        No locations to display.
-                      </div>
-                    </div>
-                  ) : filteredLocations.map((location, index) => {
-                    const Icon = getMarkerIcon(location)
-                    const colorClass = getMarkerColor(location)
-
-                    return (
-                      <button
-                        key={location.id}
-                        className={`absolute w-8 h-8 ${colorClass} rounded-full flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform animate-pulse-health`}
-                        style={{
-                          left: `${20 + (index % 5) * 15}%`,
-                          top: `${20 + Math.floor(index / 5) * 20}%`,
-                        }}
-                        onClick={() => setSelectedLocation(location)}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </button>
-                    )
-                  })}
-
-                  {/* Map Controls */}
-                  <div className="absolute top-4 right-4 flex flex-col gap-2">
-                    <Button size="sm" variant="secondary">
-                      +
-                    </Button>
-                    <Button size="sm" variant="secondary">
-                      -
-                    </Button>
-                  </div>
-
-                  {/* Compass */}
-                  <div className="absolute bottom-4 right-4">
-                    <div className="w-12 h-12 bg-white rounded-full shadow-lg flex items-center justify-center">
-                      <Navigation className="h-6 w-6 text-muted-foreground" />
-                    </div>
-                  </div>
-                </div>
+                <LeafletStyles />
+                {/* Real map */}
+                <LeafletMap
+                  points={filteredLocations
+                    .map((l: any) => ({
+                      id: l.id,
+                      type: l.type,
+                      name: l.name,
+                      village: l.village,
+                      // Prefer DB coordinates if available
+                      lat: l.location_lat ?? l.lat ?? null,
+                      lng: l.location_lng ?? l.lng ?? null,
+                      severity: l.severity,
+                      risk: l.risk,
+                      extra: { turbidity: l.turbidity, sourceType: l.sourceType, cases: l.cases, symptoms: l.symptoms, ph: l.ph_level },
+                    }))}
+                />
               </CardContent>
             </Card>
           </div>
@@ -393,8 +486,8 @@ export default function HealthMapPage() {
                 <Activity className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">—</div>
-                <p className="text-xs text-muted-foreground">Awaiting data</p>
+                <div className="text-2xl font-bold">{healthCount ?? "—"}</div>
+                <p className="text-xs text-muted-foreground">{healthCount == null ? "Loading…" : healthCount === 0 ? "No active incidents" : "Active incidents"}</p>
               </CardContent>
             </Card>
 
@@ -404,8 +497,8 @@ export default function HealthMapPage() {
                 <Droplets className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">—</div>
-                <p className="text-xs text-muted-foreground">Awaiting data</p>
+                <div className="text-2xl font-bold">{waterCount ?? "—"}</div>
+                <p className="text-xs text-muted-foreground">{waterCount == null ? "Loading…" : waterCount === 0 ? "No active sources" : "Active sources"}</p>
               </CardContent>
             </Card>
 
@@ -415,8 +508,8 @@ export default function HealthMapPage() {
                 <Hospital className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">—</div>
-                <p className="text-xs text-muted-foreground">Awaiting data</p>
+                <div className="text-2xl font-bold">{facilityCount ?? "—"}</div>
+                <p className="text-xs text-muted-foreground">{facilityCount == null ? "Loading…" : facilityCount === 0 ? "No facilities configured" : "Facilities connected"}</p>
               </CardContent>
             </Card>
           </div>

@@ -85,11 +85,16 @@ The app password `ilwv fgbp airl mqyp` has been provided, but you should:
 
 ## User Roles
 
-The system supports three user roles:
+The system supports three user roles (display names):
 
-1. **Community Member** - Can submit health reports, report water quality issues, receive alerts
-2. **Health Worker** - Can create health reports, monitor community data, send alerts
-3. **Admin** - Full system access, user management, system configuration
+1. **Admin** – Full system access, user management, system configuration
+2. **Health Worker/Community Member** – Can create health reports, monitor community data, send alerts
+3. **User** – Can submit health reports, report water quality issues, receive alerts
+
+Note for developers: these map to internal role values used by the backend as follows –
+- Admin → `admin`
+- Health Worker/Community Member → `health-worker`
+- User → `community`
 
 ## Features Implemented
 

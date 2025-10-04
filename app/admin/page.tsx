@@ -26,9 +26,7 @@ import {
   Download,
   Filter,
   Search,
-  Plus,
   Edit,
-  Trash2,
   AlertTriangle,
   Activity,
   Droplets,
@@ -59,6 +57,36 @@ type AlertItem = {
 type ChartItem = { month: string; health: number; water: number; resolved: number }
 
 export default function AdminPage() {
+  const roleLabel = (role: string) => role === 'admin' ? 'Admin' : role === 'health-worker' ? 'Health Worker/Community Member' : role === 'community' ? 'User' : role
+  const normalizeStatus = (value?: string) => {
+    const raw = String(value ?? '').toLowerCase().trim()
+    if (!raw) return 'active'
+    const normalized = raw.replace(/[\s-]+/g, '_')
+    const map: Record<string, string> = {
+      active: 'active',
+      open: 'active',
+      new: 'active',
+      pending: 'under_review',
+      reviewed: 'under_review',
+      review: 'under_review',
+      under_review: 'under_review',
+      underreview: 'under_review',
+      in_review: 'under_review',
+      in_progress: 'under_review',
+      processing: 'under_review',
+      resolved: 'resolved',
+      complete: 'resolved',
+      completed: 'resolved',
+      closed: 'resolved',
+    }
+    return map[normalized] || normalized || 'active'
+  }
+  const displayStatus = (value?: string) => {
+    const normalized = normalizeStatus(value)
+    return normalized
+      ? normalized.split('_').map(segment => segment.charAt(0).toUpperCase() + segment.slice(1)).join(' ')
+      : '—'
+  }
   const [systemStats, setSystemStats] = useState<{ totalUsers: number; activeReports: number; pendingAlerts: number; dataIntegrity: number } | null>(null)
   const [reportsData, setReportsData] = useState<any[]>([])
   const [reportsLoaded, setReportsLoaded] = useState(false)
@@ -143,11 +171,13 @@ export default function AdminPage() {
           turbidity: undefined,
           severity: normalizeSeverity(r.severity),
           risk: undefined,
-          status: r.status ?? 'active',
+          status: normalizeStatus(r.status),
           created_at: r.created_at,
           incident_date: r.incident_date,
           date: formatISTSmart(r.incident_date || r.created_at),
           type: 'Health',
+    submitterId: r.submitter_identifier || null,
+          submitterName: r.submitter_name || null,
         }))
 
   const water = (waterJson.reports || []).map((r: any) => ({
@@ -160,7 +190,7 @@ export default function AdminPage() {
           turbidity: r.turbidity ?? '—',
           severity: undefined,
           risk: mapRisk(r.contamination_level || r.risk_level),
-          status: r.status ?? 'active',
+          status: normalizeStatus(r.status),
           created_at: r.created_at,
           tested_at: r.tested_at,
           date: formatISTSmart(r.tested_at || r.created_at),
@@ -183,10 +213,10 @@ export default function AdminPage() {
   useEffect(() => {
     const totalUsers = Array.isArray(usersData) ? usersData.length : 0
     const activeReports = Array.isArray(reportsData)
-      ? reportsData.filter(r => String(r.status || '').toLowerCase() === 'active').length
+      ? reportsData.filter(r => normalizeStatus(r.status) === 'active').length
       : 0
     const pendingAlerts = Array.isArray(alerts)
-      ? alerts.filter(a => String(a.status || '').toLowerCase() === 'active').length
+      ? alerts.filter(a => normalizeStatus(a.status) === 'active').length
       : 0
     // Simple integrity proxy: proportion of entries with meaningful details
     const totalReports = Array.isArray(reportsData) ? reportsData.length : 0
@@ -234,7 +264,7 @@ export default function AdminPage() {
       const b = buckets.get(key)!
       if (r.kind === 'health' || r.type === 'Health') b.health += 1
       else if (r.kind === 'water' || r.type === 'Water') b.water += 1
-      const status = (r.status || '').toLowerCase()
+  const status = normalizeStatus(r.status)
       if (status === 'resolved') b.resolved += 1
     }
 
@@ -281,54 +311,6 @@ export default function AdminPage() {
     alert(`Data exported as ${format.toUpperCase()}`)
   }
 
-  // Users CRUD
-  const handleAddUser = async () => {
-    const email = window.prompt('Enter user email:')
-    if (!email) return
-    const role = window.prompt('Enter role (admin | health-worker | community):', 'community') || 'community'
-    const first_name = window.prompt('First name (optional):') || ''
-    const last_name = window.prompt('Last name (optional):') || ''
-    try {
-      const res = await fetch('/api/admin/users', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, role, first_name, last_name })
-      })
-      if (!res.ok) throw new Error('Failed')
-      await refreshUsers()
-      window.alert('User added')
-    } catch (e) {
-      console.error('Add user failed', e)
-      window.alert('Failed to add user')
-    }
-  }
-  const handleEditUser = async (user: any) => {
-    const role = window.prompt('Update role (admin | health-worker | community):', user.role || 'community')
-    if (role == null) return
-    const verifiedStr = window.prompt('Verified? (yes/no):', (user.is_verified ? 'yes' : 'no'))
-    const is_verified = (verifiedStr || '').toLowerCase().startsWith('y')
-    try {
-      const res = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: user.id, role, is_verified }) })
-      if (!res.ok) throw new Error('Failed')
-      await refreshUsers()
-      window.alert('User updated')
-    } catch (e) {
-      console.error('Update user failed', e)
-      window.alert('Failed to update user')
-    }
-  }
-  const handleDeleteUser = async (user: any) => {
-    if (!window.confirm(`Delete user ${user.email}?`)) return
-    try {
-      const res = await fetch(`/api/admin/users?id=${user.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Failed')
-      await refreshUsers()
-      window.alert('User deleted')
-    } catch (e) {
-      console.error('Delete user failed', e)
-      window.alert('Failed to delete user')
-    }
-  }
-
   return (
     <AuthGuard allowedRoles={["admin"]}>
       <DashboardLayout>
@@ -344,8 +326,8 @@ export default function AdminPage() {
           {/* System Overview */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {(() => {
-              const derivedActive = reportsData.filter(r => String(r.status || '').toLowerCase() === 'active').length
-              const derivedAlerts = alerts.filter(a => String(a.status || '').toLowerCase() === 'active').length
+              const derivedActive = reportsData.filter(r => normalizeStatus(r.status) === 'active').length
+              const derivedAlerts = alerts.filter(a => normalizeStatus(a.status) === 'active').length
               let good = 0
               for (const r of reportsData) {
                 if ((r.type === 'Health' || r.kind === 'health') && (r.cases != null)) good += 1
@@ -433,8 +415,8 @@ export default function AdminPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">All Status</SelectItem>
-                        <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="reviewed">Reviewed</SelectItem>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="under_review">Under Review</SelectItem>
                         <SelectItem value="resolved">Resolved</SelectItem>
                       </SelectContent>
                     </Select>
@@ -479,10 +461,12 @@ export default function AdminPage() {
                           .filter((report) => {
                             const matchesSearch = (
                               (report.village || '').toLowerCase().includes(searchTerm.toLowerCase())
+                              || (report.submitterId || '').toLowerCase().includes(searchTerm.toLowerCase())
+                              || (report.submitterName || '').toLowerCase().includes(searchTerm.toLowerCase())
                             )
                             const matchesState = stateFilter === 'all' || (report.state || '').toLowerCase() === stateFilter
                             const matchesDistrict = districtFilter === 'all' || (report.district || '').toLowerCase() === districtFilter
-                            const matchesStatus = statusFilter === 'all' || (report.status || '').toLowerCase() === statusFilter
+                            const matchesStatus = statusFilter === 'all' || normalizeStatus(report.status) === statusFilter
                             return matchesSearch && matchesState && matchesDistrict && matchesStatus
                           })
                           .map((report, index) => (
@@ -513,29 +497,18 @@ export default function AdminPage() {
                               )}
                             </TableCell>
                             <TableCell>
-                              <Badge
-                                variant={
-                                  report.severity === "high" || report.risk === "high"
-                                    ? "destructive"
-                                    : report.severity === "moderate" || report.risk === "moderate"
-                                      ? "default"
-                                      : "secondary"
-                                }
-                              >
-                                {report.severity || report.risk}
-                              </Badge>
                             </TableCell>
                             <TableCell>
                               <Badge
                                 variant={
-                                  report.status === "pending"
-                                    ? "default"
-                                    : report.status === "reviewed"
+                                  normalizeStatus(report.status) === "resolved"
+                                    ? "outline"
+                                    : normalizeStatus(report.status) === "under_review"
                                       ? "secondary"
-                                      : "outline"
+                                      : "destructive"
                                 }
                               >
-                                {report.status}
+                                {displayStatus(report.status)}
                               </Badge>
                             </TableCell>
                             <TableCell>{report.date}</TableCell>
@@ -546,8 +519,10 @@ export default function AdminPage() {
                                     `Type: ${report.type}`,
                                     `Location: ${report.village}`,
                                     report.type === 'Health' ? `Cases: ${report.cases}` : `Turbidity: ${report.turbidity}`,
-                                    `Status: ${report.status}`,
+                                    `Status: ${displayStatus(report.status)}`,
                                     `Severity/Risk: ${report.severity || report.risk}`,
+                                    `Submitter Name: ${report.submitterName || '—'}`,
+                                    `Submitter ID: ${report.submitterId || '—'}`,
                                     `Date: ${report.date}`
                                   ]
                                   window.alert(lines.join('\n'))
@@ -556,8 +531,8 @@ export default function AdminPage() {
                                 </Button>
                                 <Button size="sm" variant="outline" onClick={async () => {
                                   // Simple inline edit: cycle status
-                                  const current = (report.status || 'active').toLowerCase()
-                                  const next = current === 'active' ? 'reviewed' : current === 'reviewed' ? 'resolved' : 'active'
+                                  const current = normalizeStatus(report.status)
+                                  const next = current === 'active' ? 'under_review' : current === 'under_review' ? 'resolved' : 'active'
                                   try {
                                     if (report.type === 'Health') {
                                       const res = await fetch('/api/reports/health', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: report.id, status: next }) })
@@ -585,15 +560,17 @@ export default function AdminPage() {
                                       id: r.id,
                                       village: r.village_name ?? 'Unknown', district: r.district ?? '-', state: r.state ?? '-',
                                       cases: r.cases ?? 0, turbidity: undefined, severity: normalizeSeverity(r.severity), risk: undefined,
-                                      status: r.status ?? 'active', created_at: r.created_at, incident_date: r.incident_date,
+                                      status: normalizeStatus(r.status), created_at: r.created_at, incident_date: r.incident_date,
                                       date: formatISTSmart(r.created_at), type: 'Health',
+                                      submitterId: r.submitter_identifier || null,
+                                      submitterName: r.submitter_name || null,
                                     }))
                                     const water = (waterJson.reports || []).map((r: any) => ({
                                       kind: 'water' as const,
                                       id: r.id,
                                       village: r.location ?? 'Unknown', district: '-', state: '-', cases: undefined,
                                       turbidity: r.turbidity ?? '—', severity: undefined, risk: mapRisk(r.contamination_level || r.risk_level),
-                                      status: r.status ?? 'active', created_at: r.created_at, tested_at: r.tested_at,
+                                      status: normalizeStatus(r.status), created_at: r.created_at, tested_at: r.tested_at,
                                       date: formatISTSmart(r.created_at), type: 'Water',
                                     }))
                                     const combined = [...health, ...water].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
@@ -621,15 +598,11 @@ export default function AdminPage() {
             {/* User Management */}
             <TabsContent value="users" className="space-y-6">
               <Card className="animate-slide-up">
-                <CardHeader className="flex flex-row items-center justify-between">
+                <CardHeader>
                   <div>
                     <CardTitle>User Management</CardTitle>
                     <CardDescription>Manage user accounts, roles, and permissions</CardDescription>
                   </div>
-                  <Button onClick={handleAddUser}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add User
-                  </Button>
                 </CardHeader>
                 <CardContent>
                   {usersData.length === 0 ? (
@@ -644,7 +617,6 @@ export default function AdminPage() {
                           <TableHead>Village</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead>Last Login</TableHead>
-                          <TableHead>Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -653,23 +625,13 @@ export default function AdminPage() {
                             <TableCell className="font-medium">{[user.first_name, user.last_name].filter(Boolean).join(' ') || '—'}</TableCell>
                             <TableCell>{user.email}</TableCell>
                             <TableCell>
-                              <Badge variant="outline">{user.role}</Badge>
+                              <Badge variant="outline">{roleLabel(user.role)}</Badge>
                             </TableCell>
                             <TableCell>—</TableCell>
                             <TableCell>
                               <Badge variant={user.is_verified ? "secondary" : "outline"}>{user.is_verified ? 'verified' : 'unverified'}</Badge>
                             </TableCell>
                             <TableCell>{formatISTSmart(user.created_at)}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
-                                <Button size="sm" variant="outline" onClick={() => handleEditUser(user)}>
-                                  <Edit className="h-4 w-4" />
-                                </Button>
-                                <Button size="sm" variant="outline" onClick={() => handleDeleteUser(user)}>
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>

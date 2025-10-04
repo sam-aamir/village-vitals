@@ -173,6 +173,8 @@ export class PrismaHealthReportService {
     severity?: 'low' | 'medium' | 'high' | 'critical';
     locationLat?: number;
     locationLng?: number;
+    description?: string;
+    contactInfo?: string;
   }) {
     return await prisma.healthReport.create({
       data,

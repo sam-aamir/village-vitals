@@ -122,10 +122,10 @@ export async function GET(req: NextRequest) {
 
     const rows = await sql`
       SELECT 
-  id,
+        id,
         location,
         source_type,
-        tested_at,
+        to_char(tested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS tested_at,
         location_lat,
         location_lng,
         ph_level,
@@ -134,16 +134,16 @@ export async function GET(req: NextRequest) {
         bod,
         cod,
         nitrate,
-  ammonia,
-  tds,
-  chloride,
+        ammonia,
+        tds,
+        chloride,
         contamination_level,
         risk_level,
         risk_probability,
         risk_confidence,
         status,
         notes,
-        created_at
+        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
       FROM water_quality_reports
       ORDER BY created_at DESC
       LIMIT ${limit}

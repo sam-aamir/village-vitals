@@ -269,9 +269,9 @@ export default function ProfilePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="community">Community Member</SelectItem>
-                        <SelectItem value="health-worker">Health Worker</SelectItem>
                         <SelectItem value="admin">Admin</SelectItem>
+                        <SelectItem value="health-worker">Health Worker/Community Member</SelectItem>
+                        <SelectItem value="community">User</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -317,7 +317,9 @@ export default function ProfilePage() {
                   <div className="flex items-center gap-3">
                     <Shield className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="font-medium capitalize">{user.role.replace('-', ' ')}</p>
+                      <p className="font-medium capitalize">
+                        {user.role === 'admin' ? 'Admin' : user.role === 'health-worker' ? 'Health Worker/Community Member' : 'User'}
+                      </p>
                       <p className="text-sm text-muted-foreground">Role</p>
                     </div>
                   </div>

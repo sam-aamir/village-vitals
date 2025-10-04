@@ -8,30 +8,34 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Activity, Droplets, AlertTriangle, Users, MapPin, BookOpen, Plus, Eye } from "lucide-react"
 import Link from "next/link"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts"
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts"
 import { formatIST, formatISTDate } from "@/lib/utils"
 
-// Active alerts placeholder for now
-const activeAlerts: any[] = []
+// Active alerts will be loaded from the API
 
 export default function DashboardPage() {
   const [recentReports, setRecentReports] = useState<any[]>([])
   const [totalReports, setTotalReports] = useState<number | null>(null)
   const [waterReportsCount, setWaterReportsCount] = useState<number | null>(null)
+  const [activeAlertsCount, setActiveAlertsCount] = useState<number>(0)
+  const [villagesConnected, setVillagesConnected] = useState<number>(0)
   const [healthTrendsData, setHealthTrendsData] = useState<Array<{ month: string; cases: number; recovered: number }>>([])
   const [waterQualityData, setWaterQualityData] = useState<Array<{ name: string; value: number; color: string }>>([])
+  const [activeAlerts, setActiveAlerts] = useState<any[]>([])
 
   useEffect(() => {
     const load = async () => {
       try {
         // Fetch enough rows for meaningful charts (limit=100) and reuse for recent lists
-        const [healthRes, waterRes] = await Promise.all([
+        const [healthRes, waterRes, alertsRes] = await Promise.all([
           fetch('/api/reports/health?limit=100', { cache: 'no-store' }),
           fetch('/api/reports/water?limit=100', { cache: 'no-store' }),
+          fetch('/api/alerts?limit=100', { cache: 'no-store' }),
         ])
 
         const healthJson = healthRes.ok ? await healthRes.json() : { reports: [] }
         const waterJson = waterRes.ok ? await waterRes.json() : { reports: [] }
+        const alertsJson = alertsRes.ok ? await alertsRes.json() : { alerts: [] }
 
         const healthListAll = (healthJson.reports || [])
         const waterListAll = (waterJson.reports || [])
@@ -77,6 +81,33 @@ export default function DashboardPage() {
         setRecentReports(combined)
         setTotalReports(healthListAll.length + waterListAll.length)
         setWaterReportsCount(waterListAll.length)
+
+        // ----- Active Alerts count -----
+        const alertsActive = (alertsJson.alerts || [])
+          .filter((a: any) => String(a.status || '').toLowerCase() === 'active')
+          .map((a: any) => ({
+            id: a.id,
+            title: a.title,
+            severity: a.severity, // 'low' | 'moderate' | 'high'
+            village: a.location || 'All Villages',
+            date: formatIST(a.created_at),
+            created_at: a.created_at,
+          }))
+          .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        setActiveAlerts(alertsActive)
+        setActiveAlertsCount(alertsActive.length)
+
+        // ----- Villages Connected (unique villages across health+water) -----
+        const villages = new Set<string>()
+        for (const r of healthListAll) {
+          const name = String(r.village_name || '').trim()
+          if (name) villages.add(name)
+        }
+        for (const r of waterListAll) {
+          const name = String(r.location || '').trim()
+          if (name) villages.add(name)
+        }
+        setVillagesConnected(villages.size)
 
         // ----- Build Health Trends (monthly) -----
         const monthKey = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
@@ -181,8 +212,8 @@ export default function DashboardPage() {
                 <AlertTriangle className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">—</div>
-                <p className="text-xs text-muted-foreground">Awaiting data</p>
+                <div className="text-2xl font-bold">{activeAlertsCount ?? 0}</div>
+                <p className="text-xs text-muted-foreground">Live</p>
               </CardContent>
             </Card>
 
@@ -192,8 +223,8 @@ export default function DashboardPage() {
                 <Users className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">—</div>
-                <p className="text-xs text-muted-foreground">Awaiting data</p>
+                <div className="text-2xl font-bold">{villagesConnected ?? 0}</div>
+                <p className="text-xs text-muted-foreground">Live</p>
               </CardContent>
             </Card>
           </div>
@@ -249,13 +280,30 @@ export default function DashboardPage() {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={healthTrendsData}>
+                    <BarChart
+                      data={healthTrendsData}
+                      barCategoryGap="8%"
+                      barGap={14}
+                      margin={{ top: 10, right: 10, left: -6, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="casesGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#ef4444" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#ef4444" stopOpacity={0.75} />
+                        </linearGradient>
+                        <linearGradient id="recoveredGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#22c55e" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#22c55e" stopOpacity={0.75} />
+                        </linearGradient>
+                      </defs>
                       <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="month" />
-                      <YAxis />
+                      <XAxis dataKey="month" tickMargin={8} />
+                      <YAxis allowDecimals={false} domain={[0, 'dataMax + 2']} />
                       <Tooltip />
-                      <Bar dataKey="cases" fill="hsl(var(--chart-1))" name="Cases" />
-                      <Bar dataKey="recovered" fill="hsl(var(--chart-2))" name="Recovered" />
+                      <Legend verticalAlign="top" height={24} />
+                      {/* Slim, rounded bars with subtle gradient */}
+                      <Bar dataKey="cases" name="Cases" fill="url(#casesGrad)" radius={[12, 12, 0, 0]} barSize={40} stroke="rgba(0,0,0,0.06)" />
+                      <Bar dataKey="recovered" name="Recovered" fill="url(#recoveredGrad)" radius={[12, 12, 0, 0]} barSize={40} stroke="rgba(0,0,0,0.06)" />
                     </BarChart>
                   </ResponsiveContainer>
                 )}

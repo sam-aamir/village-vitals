@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import {
@@ -20,7 +20,7 @@ import {
   Moon,
 } from "lucide-react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Logo } from "@/components/logo"
 import { UserProfile } from "@/components/user-profile"
@@ -45,18 +45,63 @@ type NavItem = {
 }
 
 // Settings & Profile Navigation
-const getSettingsNavigation = (theme: string | undefined, setTheme: (theme: string) => void): NavItem[] => [
+const getSettingsNavigation = (
+  theme: string | undefined,
+  setTheme: (theme: string) => void,
+  onSignOut: () => void,
+): NavItem[] => [
   { name: "Profile", href: "/profile", icon: Settings },
   { name: "Community", href: "/community", icon: Users },
   { name: "Dark Mode", onClick: () => setTheme(theme === "dark" ? "light" : "dark"), icon: theme === "dark" ? Sun : Moon },
-  { name: "Sign Out", href: "/api/auth/logout", icon: LogOut },
+  { name: "Sign Out", onClick: onSignOut, icon: LogOut },
 ]
 
 function Sidebar({ mobile, onClose }: { mobile?: boolean; onClose?: () => void }) {
   const pathname = usePathname()
+  const router = useRouter()
   const { theme, setTheme } = useTheme()
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
-  const settingsNavigation = getSettingsNavigation(theme, setTheme)
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+    } catch (e) {
+      // ignore and proceed to redirect
+    } finally {
+      router.push('/login')
+      if (mobile && onClose) onClose()
+    }
+  }
+  const settingsNavigation = getSettingsNavigation(theme, setTheme, handleSignOut)
+  const [role, setRole] = useState<string | null>(null)
+  const [loadingRole, setLoadingRole] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const res = await fetch('/api/auth/me', { method: 'GET', credentials: 'include' })
+        if (!cancelled && res.ok) {
+          const json = await res.json()
+          setRole(json?.user?.role ?? null)
+        }
+      } catch {}
+      finally {
+        if (!cancelled) setLoadingRole(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [])
+
+  const visibleNavigation = (() => {
+    // Until we know the role, show a safe, non-privileged set
+    const safe = navigation.filter((n) => ["Dashboard", "Health Map", "Alerts", "Education", "Reports"].includes(n.name))
+    if (loadingRole) return safe
+    if (role === 'admin') return navigation
+    if (role === 'health-worker') return navigation.filter((n) => n.name !== 'Admin')
+    // community/user
+    return safe
+  })()
 
   return (
     <div className="flex flex-col h-full">
@@ -67,7 +112,7 @@ function Sidebar({ mobile, onClose }: { mobile?: boolean; onClose?: () => void }
 
       {/* Main Navigation */}
       <nav className="flex-1 space-y-1 p-2">
-        {navigation.map((item) => {
+        {visibleNavigation.map((item) => {
           const isActive = pathname === item.href
           return (
             <Link

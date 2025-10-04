@@ -94,6 +94,9 @@ export function UserProfile({ compact = false }: UserProfileProps) {
   }
 
   const formatRole = (role: string) => {
+    if (role === 'admin') return 'Admin'
+    if (role === 'health-worker') return 'Health Worker/Community Member'
+    if (role === 'community') return 'User'
     return role.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())
   }
 

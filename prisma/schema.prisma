@@ -54,6 +54,8 @@ model HealthReport {
   locationLat Decimal?              @map("location_lat") @db.Decimal
   locationLng Decimal?              @map("location_lng") @db.Decimal
   status      ReportStatus          @default(active)
+  description String?               @db.Text
+  contactInfo String?               @map("contact_info") @db.VarChar(255)
   createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt   DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
 

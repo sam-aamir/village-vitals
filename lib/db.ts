@@ -48,6 +48,10 @@ export async function initializeDatabase() {
         location_lat DECIMAL,
         location_lng DECIMAL,
         status VARCHAR(50) DEFAULT 'active' CHECK (status IN ('active', 'resolved', 'under_review')),
+        description TEXT,
+        contact_info VARCHAR(255),
+        submitter_name VARCHAR(255),
+        submitter_identifier VARCHAR(255),
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
@@ -106,6 +110,10 @@ export async function initializeDatabase() {
   await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS cases INTEGER`;
   await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS state VARCHAR(100)`;
   await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS incident_date TIMESTAMP`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS description TEXT`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS contact_info VARCHAR(255)`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS submitter_name VARCHAR(255)`;
+  await sql`ALTER TABLE health_reports ADD COLUMN IF NOT EXISTS submitter_identifier VARCHAR(255)`;
 
     console.log('Database tables initialized successfully');
     return true;

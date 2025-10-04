@@ -78,6 +78,20 @@ export default function HealthReportPage() {
       const form = e.target as HTMLFormElement
       const village = (document.getElementById('village') as HTMLInputElement)?.value
       const cases = Number((document.getElementById('cases') as HTMLInputElement)?.value)
+      const description = form.querySelector<HTMLTextAreaElement>('#description')?.value?.trim() || null
+      const contact = form.querySelector<HTMLInputElement>('#contact')?.value?.trim() || null
+      const submitterId = form.querySelector<HTMLInputElement>('#submitter-id')?.value?.trim() || ''
+      const submitterName = form.querySelector<HTMLInputElement>('#submitter-name')?.value?.trim() || ''
+      if (!submitterId) {
+        alert('Please provide your ID before submitting the report.')
+        setIsSubmitting(false)
+        return
+      }
+      if (!submitterName) {
+        alert('Please provide your name before submitting the report.')
+        setIsSubmitting(false)
+        return
+      }
       const body = {
         village,
         cases,
@@ -85,6 +99,10 @@ export default function HealthReportPage() {
         // Keep server-side default status/severity; send state and incident date to match submission fields
         state: stateValue || null,
         date: date ? date.toISOString() : null,
+        description,
+        contact,
+        submitterId,
+        submitterName,
       }
       const resp = await fetch('/api/reports/health', {
         method: 'POST',
@@ -154,6 +172,16 @@ export default function HealthReportPage() {
                 <CardDescription>Provide basic details about the health incident</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
+                <div className="space-y-2">
+                  <Label htmlFor="submitter-id">Your ID</Label>
+                  <Input id="submitter-id" placeholder="Enter your identification number" required />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="submitter-name">Your Name</Label>
+                  <Input id="submitter-name" placeholder="Enter your full name" required />
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <Label htmlFor="incident-date">Date of Incident</Label>

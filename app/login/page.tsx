@@ -269,9 +269,9 @@ export default function LoginPage() {
                         <SelectValue placeholder="Select your role" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="community">Community Member</SelectItem>
-                        <SelectItem value="health-worker">Health Worker</SelectItem>
                         <SelectItem value="admin">Admin</SelectItem>
+                        <SelectItem value="health-worker">Health Worker/Community Member</SelectItem>
+                        <SelectItem value="community">User</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -383,9 +383,9 @@ export default function LoginPage() {
                           <SelectValue placeholder="Select your role" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="community">Community Member</SelectItem>
-                          <SelectItem value="health-worker">Health Worker</SelectItem>
                           <SelectItem value="admin">Admin</SelectItem>
+                          <SelectItem value="health-worker">Health Worker/Community Member</SelectItem>
+                          <SelectItem value="community">User</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
